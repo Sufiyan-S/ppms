@@ -9,13 +9,40 @@ public record ProfitLossReport(
         LocalDate from,
         LocalDate to,
         int totalShifts,
+        /** Auto-closed shifts in the range, left out until their closing readings are entered. */
+        long autoClosedShiftCount,
         BigDecimal totalRevenue,
         BigDecimal totalCogs,
+        /** Fuel revenue less fuel cost of goods. */
         BigDecimal grossProfit,
+        /** Counter product sales of the period, by sale date. */
+        BigDecimal productRevenue,
+        BigDecimal productCost,
+        BigDecimal productGrossProfit,
+        /** Drains and dip check variances of the period valued at purchase cost: negative is a loss. */
+        BigDecimal dipNetAmount,
         BigDecimal totalCashRevenue,
         BigDecimal totalUpiRevenue,
         BigDecimal totalCardRevenue,
         BigDecimal totalCreditRevenue,
+        BigDecimal totalFleetCardRevenue,
+        /** Cash + UPI + card + fleet card + credit of the closed shifts. */
+        BigDecimal totalCollected,
+        /** Expenses dated in the period and approved. */
+        BigDecimal approvedExpenses,
+        /** MDR and GST on MDR of settlements that reached the bank in the period. */
+        BigDecimal bankCharges,
+        /** Net pay of the payroll paid in the period, by its paid date. */
+        BigDecimal payrollPaid,
+        /** Bad debt written off on credit accounts in the period, by its write-off date. */
+        BigDecimal badDebtWrittenOff,
+        /** Chargebacks and refunds the bank took in the period, by their date. */
+        BigDecimal chargebacks,
+        /**
+         * grossProfit + productGrossProfit + dipNetAmount − approvedExpenses − payrollPaid − bankCharges − chargebacks
+         * − badDebtWrittenOff, by {@link NetProfit}; the month close stores this same figure.
+         */
+        BigDecimal netOperatingProfit,
         List<FuelLine> byFuelType,
         List<DayLine> byDay) {
 

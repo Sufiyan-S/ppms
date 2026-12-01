@@ -29,6 +29,24 @@
     "PRICE_CHANGE_OPEN_SHIFT": "शिफ्ट चालू असताना दर बदलला",
     "ANCILLARY_LOW_STOCK": "उत्पादनांचा स्टॉक कमी",
     "AUTO_CLOSED_SHIFT": "शिफ्ट सक्तीने बंद केली",
-    "SETTLEMENT_REMINDER": "सेटलमेंट रिमाइंडर"
+    "SETTLEMENT_REMINDER": "सेटलमेंट रिमाइंडर",
+    "SETTLEMENT_OVERDUE": "सेटलमेंटची वेळ उलटली",
+    "WET_STOCK_LOSS": "मर्यादेपेक्षा जास्त इंधन तोटा",
+    "DELIVERY_SHORTAGE": "टँकर डिलिव्हरी कमी",
+    "CASH_DROP_PENDING": "खात्रीसाठी कॅश ड्रॉप",
+    "SAFE_COUNT_VARIANCE": "तिजोरी मोजणीत फरक",
+    "DAY_CLOSED": "दिवस बंद झाला",
+    "DAY_REOPENED": "दिवस पुन्हा उघडला",
+    "DAY_CLOSE_COMMENT": "दिवस बंदवर प्रश्न किंवा उत्तर",
+    "CREDIT_REMINDERS_DUE": "क्रेडिट आठवण बाकी",
+    "CREDIT_HOLD_PLACED": "क्रेडिट थांबवले",
+    "CREDIT_PROMISE_MISSED": "भरण्याचे वचन चुकले",
+    "VEHICLE_CREDIT_FLAGGED": "क्रेडिट वाहन चिन्हांकित",
+    "LEAKAGE_RADAR_WEEKLY": "रडार: एकदा पाहा",
+    "CREDIT_PAYMENT_REVERSED": "क्रेडिट पेमेंट उलटवले",
+    "CREDIT_PORTAL_LOCKED": "शिल्लक पान लॉक झाले",
+    "CREDIT_CLIENT_PHONE_CHANGED": "ग्राहकाचा फोन बदलला",
+    "PETTY_CASH_COUNT_VARIANCE": "किरकोळ रोख मोजणीतील फरक",
+    "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त"
   }
 }

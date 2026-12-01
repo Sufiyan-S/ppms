@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +31,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class PumpService {
 
+    private static final BigDecimal MAX_RECEIPT_TOLERANCE_PERCENT = new BigDecimal("5");
+    private static final BigDecimal MAX_TEST_VOLUME_LITRES = new BigDecimal("100");
+    private static final BigDecimal MAX_TEST_LITRES_LIMIT = new BigDecimal("1000");
+    private static final BigDecimal MAX_DENSITY_TOLERANCE = new BigDecimal("50");
+    private static final BigDecimal MAX_SAFE_COUNT_TOLERANCE = new BigDecimal("10000");
+    private static final BigDecimal MAX_ROUNDING_TOLERANCE = new BigDecimal("100");
+    private static final BigDecimal MAX_SHIFT_DISCREPANCY_ALERT_THRESHOLD = new BigDecimal("10000");
+    private static final int MAX_EARLY_START_GRACE_MINUTES = 120;
     private static final String HAS_DATA_MESSAGE =
             "This pump has recorded data and cannot be deleted. Ask the Super Admin to suspend it instead.";
 
@@ -116,7 +125,10 @@ public class PumpService {
         return toPumpResponse(pump);
     }
 
-    /** A threshold of zero clears it; a missing value is left as it is; an empty GST value clears it. */
+    /**
+     * A missing value is left as it is; an empty GST value clears it. An escalation threshold of zero sends every
+     * discrepancy to the owner, and a changed threshold re-decides which pending discrepancies need the owner.
+     */
     @Transactional
     public PumpResponse updatePumpSettings(Long pumpId, UpdatePumpSettingsRequest request, User currentUser) {
 
@@ -128,10 +140,33 @@ public class PumpService {
                 throw new BusinessException(ErrorCodes.DISCREPANCY_THRESHOLD_NEGATIVE, Map.of(),
                         "Discrepancy escalation threshold cannot be negative.");
             }
-            pump.setDiscrepancyEscalationThreshold(
-                    request.discrepancyEscalationThreshold().compareTo(BigDecimal.ZERO) == 0
-                    ? null
-                    : request.discrepancyEscalationThreshold().setScale(2, RoundingMode.HALF_UP));
+            BigDecimal threshold = request.discrepancyEscalationThreshold().setScale(2, RoundingMode.HALF_UP);
+            if (threshold.compareTo(pump.getDiscrepancyEscalationThreshold()) != 0) {
+                pump.setDiscrepancyEscalationThreshold(threshold);
+                int moved = shiftRepository.reEscalatePendingDiscrepancies(pumpId, threshold);
+                log.info("Pump {} escalation threshold changed to {}: {} pending discrepancies re-escalated", pumpId,
+                        threshold, moved);
+            }
+        }
+        if (request.earlyStartGraceMinutes() != null) {
+            pump.setEarlyStartGraceMinutes(validEarlyStartGrace(request.earlyStartGraceMinutes()));
+        }
+        if (request.roundingTolerance() != null) {
+            pump.setRoundingTolerance(validRoundingTolerance(request.roundingTolerance()));
+        }
+        if (request.shiftDiscrepancyAlertThreshold() != null) {
+            pump.setShiftDiscrepancyAlertThreshold(validShiftDiscrepancyAlertThreshold(request.shiftDiscrepancyAlertThreshold()));
+        }
+        if (request.testVolumeLitres() != null) {
+            pump.setTestVolumeLitres(validTestLitres(request.testVolumeLitres(), MAX_TEST_VOLUME_LITRES,
+                    ErrorCodes.TEST_VOLUME_OUT_OF_RANGE, "Test volume"));
+        }
+        if (request.maxTestLitresPerNozzle() != null) {
+            pump.setMaxTestLitresPerNozzle(validTestLitres(request.maxTestLitresPerNozzle(), MAX_TEST_LITRES_LIMIT,
+                    ErrorCodes.MAX_TEST_LITRES_OUT_OF_RANGE, "Test litres limit"));
+        }
+        if (request.blindCashCount() != null) {
+            pump.setBlindCashCount(request.blindCashCount());
         }
 
         if (request.expenseApprovalThreshold() != null) {
@@ -157,13 +192,92 @@ public class PumpService {
         if (request.invoicePrefix() != null) {
             pump.setInvoicePrefix(GstFields.normaliseInvoicePrefix(request.invoicePrefix()));
         }
+        if (request.receiptTolerancePercent() != null) {
+            pump.setReceiptTolerancePercent(validReceiptTolerance(request.receiptTolerancePercent()));
+        }
+        if (request.densityTolerance() != null) {
+            pump.setDensityTolerance(validDensityTolerance(request.densityTolerance()));
+        }
+        if (request.safeCountTolerance() != null) {
+            pump.setSafeCountTolerance(validSafeCountTolerance(request.safeCountTolerance()));
+        }
+        if (request.safeCountCutoffTime() != null) {
+            pump.setSafeCountCutoffTime(request.safeCountCutoffTime().truncatedTo(ChronoUnit.MINUTES));
+        }
 
         pumpLocationRepository.save(pump);
-        log.info("Pump {} settings updated by user={}: escalationThreshold={}, expenseApprovalThreshold={}",
+        log.info("Pump {} settings updated by user={}: escalationThreshold={}, expenseApprovalThreshold={}, "
+                        + "receiptTolerancePercent={}, densityTolerance={}, safeCountTolerance={}, safeCountCutoffTime={}, "
+                        + "earlyStartGraceMinutes={}, roundingTolerance={}, testVolumeLitres={}, maxTestLitresPerNozzle={}, "
+                        + "blindCashCount={}, shiftDiscrepancyAlertThreshold={}",
                 pumpId, currentUser.getId(),
-                pump.getDiscrepancyEscalationThreshold(), pump.getExpenseApprovalThreshold());
+                pump.getDiscrepancyEscalationThreshold(), pump.getExpenseApprovalThreshold(),
+                pump.getReceiptTolerancePercent(), pump.getDensityTolerance(), pump.getSafeCountTolerance(),
+                pump.getSafeCountCutoffTime(), pump.getEarlyStartGraceMinutes(), pump.getRoundingTolerance(),
+                pump.getTestVolumeLitres(), pump.getMaxTestLitresPerNozzle(), pump.isBlindCashCount(),
+                pump.getShiftDiscrepancyAlertThreshold());
 
         return toPumpResponse(pump);
+    }
+
+    private static BigDecimal validTestLitres(BigDecimal litres, BigDecimal max, String errorCode, String label) {
+        if (litres.signum() < 0 || litres.compareTo(max) > 0) {
+            throw new BusinessException(errorCode, Map.of("max", max.toPlainString()),
+                    label + " must be between 0 and " + max.toPlainString() + " litres.");
+        }
+        return litres.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal validReceiptTolerance(BigDecimal percent) {
+        if (percent.signum() <= 0 || percent.compareTo(MAX_RECEIPT_TOLERANCE_PERCENT) > 0) {
+            throw new BusinessException(ErrorCodes.RECEIPT_TOLERANCE_OUT_OF_RANGE, Map.of(),
+                    "Receipt tolerance must be more than 0% and at most " + MAX_RECEIPT_TOLERANCE_PERCENT + "%.");
+        }
+        return percent.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal validDensityTolerance(BigDecimal tolerance) {
+        if (tolerance.signum() <= 0 || tolerance.compareTo(MAX_DENSITY_TOLERANCE) > 0) {
+            throw new BusinessException(ErrorCodes.DENSITY_TOLERANCE_OUT_OF_RANGE, Map.of(),
+                    "Density tolerance must be more than 0 and at most " + MAX_DENSITY_TOLERANCE + " kg/m³.");
+        }
+        return tolerance.setScale(1, RoundingMode.HALF_UP);
+    }
+
+    private static int validEarlyStartGrace(int minutes) {
+        if (minutes < 0 || minutes > MAX_EARLY_START_GRACE_MINUTES) {
+            throw new BusinessException(ErrorCodes.EARLY_START_GRACE_OUT_OF_RANGE,
+                    Map.of("max", MAX_EARLY_START_GRACE_MINUTES),
+                    "Early start grace must be between 0 and " + MAX_EARLY_START_GRACE_MINUTES + " minutes.");
+        }
+        return minutes;
+    }
+
+    private static BigDecimal validRoundingTolerance(BigDecimal tolerance) {
+        if (tolerance.signum() < 0 || tolerance.compareTo(MAX_ROUNDING_TOLERANCE) > 0) {
+            throw new BusinessException(ErrorCodes.ROUNDING_TOLERANCE_OUT_OF_RANGE,
+                    Map.of("max", MAX_ROUNDING_TOLERANCE.toPlainString()),
+                    "Rounding tolerance must be between ₹0 and ₹" + MAX_ROUNDING_TOLERANCE + ".");
+        }
+        return tolerance.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal validSafeCountTolerance(BigDecimal tolerance) {
+        if (tolerance.signum() < 0 || tolerance.compareTo(MAX_SAFE_COUNT_TOLERANCE) > 0) {
+            throw new BusinessException(ErrorCodes.SAFE_COUNT_TOLERANCE_OUT_OF_RANGE,
+                    Map.of("max", MAX_SAFE_COUNT_TOLERANCE.toPlainString()),
+                    "Safe count tolerance must be between ₹0 and ₹" + MAX_SAFE_COUNT_TOLERANCE + ".");
+        }
+        return tolerance.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal validShiftDiscrepancyAlertThreshold(BigDecimal threshold) {
+        if (threshold.signum() < 0 || threshold.compareTo(MAX_SHIFT_DISCREPANCY_ALERT_THRESHOLD) > 0) {
+            throw new BusinessException(ErrorCodes.SHIFT_DISCREPANCY_ALERT_THRESHOLD_OUT_OF_RANGE,
+                    Map.of("max", MAX_SHIFT_DISCREPANCY_ALERT_THRESHOLD.toPlainString()),
+                    "Shift cash alert amount must be between ₹0 and ₹" + MAX_SHIFT_DISCREPANCY_ALERT_THRESHOLD + ".");
+        }
+        return threshold.setScale(2, RoundingMode.HALF_UP);
     }
 
     /** Only a pump that was set up but never used can be deleted; its equipment is removed with it. */
@@ -223,6 +337,17 @@ public class PumpService {
                 .legalName(pump.getLegalName())
                 .stateName(pump.getStateName())
                 .invoicePrefix(pump.getInvoicePrefix())
+                .receiptTolerancePercent(pump.getReceiptTolerancePercent())
+                .densityTolerance(pump.getDensityTolerance())
+                .safeCountTolerance(pump.getSafeCountTolerance())
+                .safeCountCutoffTime(pump.getSafeCountCutoffTime())
+                .demo(pump.isDemo())
+                .earlyStartGraceMinutes(pump.getEarlyStartGraceMinutes())
+                .testVolumeLitres(pump.getTestVolumeLitres())
+                .maxTestLitresPerNozzle(pump.getMaxTestLitresPerNozzle())
+                .roundingTolerance(pump.getRoundingTolerance())
+                .shiftDiscrepancyAlertThreshold(pump.getShiftDiscrepancyAlertThreshold())
+                .blindCashCount(pump.isBlindCashCount())
                 .dus(activeDUs)
                 .build();
     }

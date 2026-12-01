@@ -29,7 +29,7 @@ const RECORDER_ID = 5
 
 const client: CreditClient = {
   id: CLIENT_ID, pumpId: PUMP_ID, name: 'Acme Transport', phone: '9876543210', notes: null,
-  creditLimit: 50_000, outstandingBalance: 5_000, outstandingInterest: 0, totalInterestRecovered: 0,
+  creditLimit: 50_000, unlimited: false, outstandingBalance: 5_000, outstandingInterest: 0, totalInterestRecovered: 0,
   monthlyInterestRate: 0, interestGraceDays: 0, createdAt: '2026-01-01T00:00:00Z',
   parentClientId: null, parentClientName: null, isParent: false,
 }
@@ -72,7 +72,7 @@ describe('ClientDetail pending payment approval', () => {
     signIn('OWNER', 1)
     await renderClient()
     await user.click(await screen.findByRole('button', { name: 'Approve' }))
-    expect(creditApi.approvePayment).toHaveBeenCalledWith(PUMP_ID, PAYMENT_ID, 'APPROVED', undefined)
+    expect(creditApi.approvePayment).toHaveBeenCalledWith(PUMP_ID, PAYMENT_ID, 'APPROVED', undefined, expect.any(String))
   })
 
   it('asks for a reason before rejecting the payment and sends it with the rejection', async () => {
@@ -86,9 +86,10 @@ describe('ClientDetail pending payment approval', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a reason for rejecting.')
     expect(creditApi.approvePayment).not.toHaveBeenCalled()
 
-    await user.type(within(dialog).getByLabelText(/Reason/), 'Cheque bounced')
+    await user.click(within(dialog).getByLabelText(/Reason/))
+    await user.paste('Cheque bounced')
     await user.click(within(dialog).getByRole('button', { name: 'Reject' }))
-    expect(creditApi.approvePayment).toHaveBeenCalledWith(PUMP_ID, PAYMENT_ID, 'REJECTED', 'Cheque bounced')
+    expect(creditApi.approvePayment).toHaveBeenCalledWith(PUMP_ID, PAYMENT_ID, 'REJECTED', 'Cheque bounced', expect.any(String))
   })
 
   it('hides Approve and Reject from the user who recorded the payment', async () => {
@@ -137,7 +138,7 @@ describe('ClientDetail actions by role', () => {
     expect(screen.queryByRole('button', { name: 'Grant extension' })).not.toBeInTheDocument()
   })
 
-  it('offers a sub-account no interest actions and points to the parent that is charged', async () => {
+  it('offers a sub-account no interest or extension actions and points to the parent account for both', async () => {
     vi.mocked(creditApi.getLedgerSummary).mockResolvedValue([{
       ...client, monthlyInterestRate: 2, parentClientId: 39, parentClientName: 'Acme Group',
     }])
@@ -147,14 +148,6 @@ describe('ClientDetail actions by role', () => {
     expect(screen.queryByRole('button', { name: 'Apply interest' })).not.toBeInTheDocument()
     expect(screen.getByText(/charged on the parent account \(Acme Group\)/)).toBeInTheDocument()
     expect(screen.getByText('Set on parent account')).toBeInTheDocument()
-  })
-
-  it('sends an owner to the parent account to grant an extension for a sub-account', async () => {
-    vi.mocked(creditApi.getLedgerSummary).mockResolvedValue([{
-      ...client, parentClientId: 39, parentClientName: 'Acme Group',
-    }])
-    signIn('OWNER', 1)
-    await renderClient()
     expect(screen.queryByRole('button', { name: 'Grant extension' })).not.toBeInTheDocument()
     expect(screen.getByText(/Grant credit extensions there/)).toBeInTheDocument()
   })
@@ -238,9 +231,11 @@ describe('ClientDetail interest waiver', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('A reason is required')
     expect(creditApi.waiveInterestCharge).not.toHaveBeenCalled()
 
-    await user.type(screen.getByRole('textbox'), 'Charged at the wrong rate')
+    await user.click(screen.getByRole('textbox'))
+    await user.paste('Charged at the wrong rate')
     await user.click(screen.getByRole('button', { name: 'Waive interest' }))
-    expect(creditApi.waiveInterestCharge).toHaveBeenCalledWith(PUMP_ID, CLIENT_ID, 91, 'Charged at the wrong rate')
+    expect(creditApi.waiveInterestCharge).toHaveBeenCalledWith(PUMP_ID, CLIENT_ID, 91, 'Charged at the wrong rate',
+      'KEEP_PERIOD_CHARGED')
   })
 
   it('does not offer a manager the waiver', async () => {
@@ -274,7 +269,8 @@ describe('ClientDetail extension revoke', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('A reason is required')
     expect(creditApi.revokeExtension).not.toHaveBeenCalled()
 
-    await user.type(screen.getByRole('textbox'), 'Missed the promised payment')
+    await user.click(screen.getByRole('textbox'))
+    await user.paste('Missed the promised payment')
     await user.click(screen.getByRole('button', { name: 'Revoke extension' }))
     expect(creditApi.revokeExtension).toHaveBeenCalledWith(PUMP_ID, CLIENT_ID, 55, 'Missed the promised payment')
   })

@@ -1,5 +1,6 @@
 package com.ppms.fuel;
 
+import com.ppms.shift.OpenNozzleReadingResponse;
 import com.ppms.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -36,8 +37,18 @@ public class FuelPriceController {
         return ResponseEntity.ok(fuelPriceService.getPricesForDate(pumpId, date, shiftDefinitionId));
     }
 
-    @PostMapping
+    /** Nozzles on open shifts selling the fuel, with their last known meter reading, for the price-change form. */
+    @GetMapping("/open-nozzles")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<List<OpenNozzleReadingResponse>> getOpenNozzles(
+            @PathVariable Long pumpId,
+            @RequestParam FuelType fuelType) {
+        return ResponseEntity.ok(fuelPriceService.getOpenNozzles(pumpId, fuelType));
+    }
+
+    /** Selling price is the owner's decision, so only OWNER and ADMIN may change it. */
+    @PostMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<SetFuelPriceResponse> setPrice(
             @PathVariable Long pumpId,
             @Valid @RequestBody SetFuelPriceRequest request,

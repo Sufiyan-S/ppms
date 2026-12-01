@@ -29,6 +29,24 @@
     "PRICE_CHANGE_OPEN_SHIFT": "शिफ्ट के दौरान कीमत बदली",
     "ANCILLARY_LOW_STOCK": "उत्पाद स्टॉक कम",
     "AUTO_CLOSED_SHIFT": "शिफ्ट ज़बरदस्ती बंद हुई",
-    "SETTLEMENT_REMINDER": "सेटलमेंट रिमाइंडर"
+    "SETTLEMENT_REMINDER": "सेटलमेंट रिमाइंडर",
+    "SETTLEMENT_OVERDUE": "सेटलमेंट समय पार",
+    "WET_STOCK_LOSS": "सीमा से ज़्यादा ईंधन नुकसान",
+    "DELIVERY_SHORTAGE": "टैंकर डिलीवरी कम",
+    "CASH_DROP_PENDING": "पुष्टि के लिए कैश ड्रॉप",
+    "SAFE_COUNT_VARIANCE": "तिजोरी गिनती में अंतर",
+    "DAY_CLOSED": "दिन बंद हुआ",
+    "DAY_REOPENED": "दिन दोबारा खुला",
+    "DAY_CLOSE_COMMENT": "दिन बंद पर सवाल या जवाब",
+    "CREDIT_REMINDERS_DUE": "क्रेडिट याद दिलाना बाकी",
+    "CREDIT_HOLD_PLACED": "क्रेडिट रोका गया",
+    "CREDIT_PROMISE_MISSED": "भुगतान का वादा चूका",
+    "VEHICLE_CREDIT_FLAGGED": "क्रेडिट वाहन चिह्नित",
+    "LEAKAGE_RADAR_WEEKLY": "रडार: एक नज़र डालें",
+    "CREDIT_PAYMENT_REVERSED": "क्रेडिट भुगतान उलटाया गया",
+    "CREDIT_PORTAL_LOCKED": "बैलेंस पेज लॉक हुआ",
+    "CREDIT_CLIENT_PHONE_CHANGED": "ग्राहक का फ़ोन बदला",
+    "PETTY_CASH_COUNT_VARIANCE": "छोटी नकदी गिनती में अंतर",
+    "SHIFT_CASH_DISCREPANCY": "शिफ्ट नकद कम या ज़्यादा"
   }
 }

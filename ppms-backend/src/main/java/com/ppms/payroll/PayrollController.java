@@ -1,23 +1,19 @@
 package com.ppms.payroll;
 
-import com.ppms.audit.AuditAction;
-import com.ppms.audit.AuditService;
-import com.ppms.common.exception.BusinessException;
-import com.ppms.common.exception.EntityType;
-import com.ppms.common.exception.ErrorCodes;
-import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.pump.DispensaryUnitRepository;
 import com.ppms.shift.Shift;
 import com.ppms.shift.ShiftRepository;
 import com.ppms.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,11 +24,9 @@ import java.util.Set;
 @PreAuthorize("hasRole('OWNER')")
 public class PayrollController {
 
-    private final PayrollRepository        payrollRepository;
     private final PayrollService           payrollService;
     private final ShiftRepository          shiftRepository;
     private final DispensaryUnitRepository duRepository;
-    private final AuditService             auditService;
 
     /** Lightweight summary of a shift with an unresolved discrepancy, returned to the payroll UI. */
     public record PendingDiscrepancy(
@@ -53,7 +47,19 @@ public class PayrollController {
     public List<PayrollRecord> getPayroll(
             @PathVariable Long pumpId,
             @AuthenticationPrincipal User currentUser) {
-        return payrollRepository.findByPumpIdOrderByPeriodFromDescCreatedAtDesc(pumpId);
+        return payrollService.recordsForPump(pumpId);
+    }
+
+    /**
+     * GET /api/pumps/{pumpId}/payroll/payable-staff?from={from}, to={to}
+     * Staff the pump can generate payroll for in the period, including inactive staff and staff moved to another pump.
+     */
+    @GetMapping("/{pumpId}/payroll/payable-staff")
+    public List<PayableStaffMember> getPayableStaff(
+            @PathVariable Long pumpId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return payrollService.payableStaff(pumpId, from, to);
     }
 
     /**
@@ -85,7 +91,7 @@ public class PayrollController {
                     du != null ? du.getDuNumber() : null,
                     du != null ? du.getName()     : null,
                     s.getDiscrepancyType() != null ? s.getDiscrepancyType().name() : null,
-                    s.getDiscrepancyAmount(),
+                    s.shortageNotRecovered(),
                     s.getDiscrepancyReason()
             );
         }).toList();
@@ -116,64 +122,17 @@ public class PayrollController {
 
     /**
      * PATCH /api/pumps/{pumpId}/payroll/{recordId}/status
-     * Advances the payroll record to the next lifecycle state.
-     * DRAFT → APPROVED → PAID
-     * Only OWNER can approve or mark as paid.
+     * Moves the payroll record along DRAFT → APPROVED → PAID, or back from APPROVED to DRAFT.
+     * Marking it PAID takes the paid date, the payment mode (CASH / BANK / UPI) and an optional reference;
+     * a CASH payment is taken out of the safe on the paid date.
      */
     @PatchMapping("/{pumpId}/payroll/{recordId}/status")
     public PayrollRecord updateStatus(
             @PathVariable Long pumpId,
             @PathVariable Long recordId,
-            @RequestBody Map<String, String> body,
+            @Valid @RequestBody UpdatePayrollStatusRequest request,
             @AuthenticationPrincipal User currentUser) {
-        String statusStr = body.get("status");
-        if (statusStr == null) throw new BusinessException(ErrorCodes.PAYROLL_STATUS_REQUIRED,
-                Map.of(),
-                "status is required");
-
-        PayrollStatus newStatus;
-        try {
-            newStatus = PayrollStatus.valueOf(statusStr.toUpperCase());
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(ErrorCodes.PAYROLL_STATUS_INVALID,
-                    Map.of(),
-                    "Invalid status. Allowed: DRAFT, APPROVED, PAID");
-        }
-
-        PayrollRecord record = payrollRepository.findById(recordId)
-                .orElseThrow(() -> new ResourceNotFoundException(EntityType.PAYROLL_RECORD,
-                        "Payroll record not found"));
-
-        if (!record.getPumpId().equals(pumpId)) {
-            throw new ResourceNotFoundException(EntityType.PAYROLL_RECORD, "Payroll record not found");
-        }
-
-        // Enforce the allowed lifecycle transitions
-        boolean valid = (record.getStatus() == PayrollStatus.DRAFT && newStatus == PayrollStatus.APPROVED)
-                     || (record.getStatus() == PayrollStatus.APPROVED && newStatus == PayrollStatus.PAID)
-                     || (record.getStatus() == PayrollStatus.APPROVED && newStatus == PayrollStatus.DRAFT);
-
-        if (!valid) {
-            throw new BusinessException(ErrorCodes.PAYROLL_STATUS_TRANSITION_INVALID,
-                    Map.of("fromStatusCode", record.getStatus().name(), "toStatusCode", newStatus.name()),
-                    "Invalid transition: " + record.getStatus() + " → " + newStatus);
-        }
-
-        record.setStatus(newStatus);
-        if (newStatus == PayrollStatus.APPROVED) {
-            record.setApprovedBy(currentUser.getId());
-        }
-
-        PayrollRecord saved = payrollRepository.save(record);
-
-        if (newStatus == PayrollStatus.APPROVED) {
-            auditService.log(pumpId, AuditAction.PAYROLL_APPROVED,
-                    "PayrollRecord", recordId.toString(),
-                    "Payroll approved: recordId=" + recordId + " grossAmount=₹" + record.getGrossAmount(),
-                    currentUser);
-        }
-
-        return saved;
+        return payrollService.changeStatus(pumpId, recordId, request, currentUser);
     }
 
     /**

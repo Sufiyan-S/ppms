@@ -54,11 +54,11 @@ public class BalanceSheetDetailAssembler {
                 || productSalesGrossProfit.compareTo(liveProductSalesGrossProfit) != 0
                 || totalExpensesAmount.compareTo(liveExpensesAmount) != 0;
 
-        BigDecimal totalNetProfit = supportService.orZero(balanceSheet.getTotalGrossProfit())
-                .add(totalDipNetAmount)
-                .add(productSalesGrossProfit)
-                .subtract(totalExpensesAmount)
-                .setScale(2, RoundingMode.HALF_UP);
+        // Payroll paid that day is among the expenses; bad debt is written off for a period, never against one day.
+        BigDecimal totalNetProfit = new NetProfit(supportService.orZero(balanceSheet.getTotalGrossProfit()),
+                productSalesGrossProfit, totalDipNetAmount, totalExpensesAmount, BigDecimal.ZERO,
+                supportService.orZero(balanceSheet.getTotalBankChargesAmount()),
+                supportService.orZero(balanceSheet.getTotalChargebacksAmount()), BigDecimal.ZERO).amount();
 
         List<Long> shiftIds = shiftLines.stream().map(BsShiftLine::getShiftId).toList();
         Map<Long, List<ShiftFuelReading>> readingsByShift = shiftFuelReadingRepository
@@ -107,7 +107,12 @@ public class BalanceSheetDetailAssembler {
                 .totalGrossProfit(balanceSheet.getTotalGrossProfit())
                 .totalDipNetAmount(totalDipNetAmount)
                 .totalNetProfit(totalNetProfit)
+                .totalBankChargesAmount(supportService.orZero(balanceSheet.getTotalBankChargesAmount()))
+                .totalChargebacksAmount(supportService.orZero(balanceSheet.getTotalChargebacksAmount()))
                 .linesChangedSinceGenerated(linesChangedSinceGenerated)
+                .dipNetChangeSinceGenerated(liveDipNetAmount.subtract(totalDipNetAmount))
+                .productSalesProfitChangeSinceGenerated(liveProductSalesGrossProfit.subtract(productSalesGrossProfit))
+                .expensesChangeSinceGenerated(liveExpensesAmount.subtract(totalExpensesAmount))
                 .fuelLines(fuelLines.stream().map(this::toFuelLineResponse).toList())
                 .shiftLines(shiftLines.stream()
                         .map(line -> toShiftLineResponse(line, readingsByShift, nozzleNumberById))
@@ -126,6 +131,7 @@ public class BalanceSheetDetailAssembler {
                 .closingStock(line.getClosingStock())
                 .deliveredLitres(line.getDeliveredLitres())
                 .deliveredCost(line.getDeliveredCost())
+                .deliveryShortageLitres(line.getDeliveryShortageLitres())
                 .soldLitres(line.getSoldLitres())
                 .sellingPrice(line.getSellingPrice())
                 .expectedRevenue(line.getExpectedRevenue())
@@ -150,9 +156,7 @@ public class BalanceSheetDetailAssembler {
                         .nozzleNumber(nozzleNumberById.getOrDefault(r.getNozzleId(), 0))
                         .fuelType(r.getFuelType().name())
                         .litresSold(r.getUnitsSold().setScale(3, RoundingMode.HALF_UP))
-                        .expectedRevenue(r.getUnitsSold()
-                                .multiply(r.getPriceSnapshot())
-                                .setScale(2, RoundingMode.HALF_UP))
+                        .expectedRevenue(r.amountDue().setScale(2, RoundingMode.HALF_UP))
                         .build())
                 .toList();
         return BsShiftLineResponse.builder()

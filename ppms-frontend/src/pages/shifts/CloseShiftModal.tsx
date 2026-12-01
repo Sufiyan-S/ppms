@@ -13,7 +13,6 @@ import { useConfirmDiscard } from '../../hooks/useConfirmDiscard'
 import { readDraft, removeDraft, useSaveDraft, writeDraft } from '../../hooks/useSaveDraft'
 import { DiscardChangesDialog } from '../../components/DiscardChangesDialog'
 import { DraftRestoredNotice } from '../../components/DraftRestoredNotice'
-import { toPaise } from '../../utils/money'
 import { attemptFor } from '../../utils/idempotencyKey'
 import type { SubmitAttempt } from '../../utils/idempotencyKey'
 import { FUEL_UNIT } from '../../constants/fuel'
@@ -26,11 +25,15 @@ import { PaymentSection } from './close/PaymentSection'
 import { DiscrepancySection } from './close/DiscrepancySection'
 import { CloseShiftFooter } from './close/CloseShiftFooter'
 import { LateCloseNotice } from './close/LateCloseNotice'
-import { computeCloseShiftTotals, needsOwnerApproval } from './close/closeShiftTotals'
+import { cashStillDuePaise, computeCloseShiftTotals, DEFAULT_ROUNDING_TOLERANCE, needsOwnerApproval, roundedOffCashPaise } from './close/closeShiftTotals'
+import { currentPriceOf } from '../../utils/priceSegments'
+import { pricedPartsText } from './components/pricedPartsText'
 import { stillNeededItems, stillNeededLabel } from './close/closeShiftChecklist'
 import { CloseShiftSummaryBar, CloseShiftSummaryPanel } from './close/CloseShiftLiveSummary'
 import type { LiveSummaryFigures, SoldUnits } from './close/CloseShiftLiveSummary'
 import { buildCloseShiftRequest } from './close/closeShiftRequest'
+import { TestLitresFields } from './components/TestLitresFields'
+import { anyAboveTestLimit } from '../../utils/testLitres'
 import { useCloseShiftCreditRows } from './close/useCloseShiftCreditRows'
 import { HandoverFields } from './close/HandoverFields'
 import { EMPTY_HANDOVER_DETAILS } from './close/handoverDetails'
@@ -39,6 +42,23 @@ import type { CloseShiftDraft } from './close/closeShiftDraft'
 import { CloseShiftReview, CloseShiftReviewActions } from './close/CloseShiftReview'
 import { CloseShiftSummary, CloseShiftSummaryActions } from './close/CloseShiftSummary'
 import { HandoverReportPanel } from './modals/HandoverReportPanel'
+import { BlockedCreditPanel } from './close/BlockedCreditPanel'
+import { blockedCreditOf } from './close/blockedCredit'
+import { LargeLitresConfirmation } from './components/LargeLitresConfirmation'
+import { isLargeLitresRefusal } from './components/largeLitres'
+import type { BlockedCreditClients } from './close/blockedCredit'
+import { useAuthStore } from '../../store/authStore'
+import { CashDropsAtClose } from './close/CashDropsAtClose'
+import { useShiftCashDrops } from './drops/useShiftCashDrops'
+import { toDenominations } from '../../components/cash/denominations'
+import type { DenominationCounts } from '../../components/cash/denominations'
+import { BlindCountFields } from './operations/BlindCountFields'
+import { useBlindCount } from './operations/useBlindCount'
+import { SaveBlindCountDialog } from './close/SaveBlindCountDialog'
+import { BlindCountSection } from './operations/BlindCountSection'
+import { OperatorCollectionsSection } from './operations/OperatorCollectionsSection'
+import type { OperatorCollectionRows } from './operations/operatorCollections'
+import { operatorCollectionsOf } from './operations/operatorCollections'
 
 interface Props {
   shift: Shift
@@ -78,17 +98,24 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
   const [restoredDraft, setRestoredDraft] = useState(() => readDraft<CloseShiftDraft>(draftName))
   const [step, setStep] = useState<Step>('form')
   const [serverError, setServerError] = useState<string | null>(null)
+  const [blockedCredit, setBlockedCredit] = useState<BlockedCreditClients | null>(null)
+  const [largeLitresMessage, setLargeLitresMessage] = useState<string | null>(null)
+  const [largeLitresConfirmed, setLargeLitresConfirmed] = useState(false)
+  const role = useAuthStore((state) => state.user?.role)
   const [noChangeNozzles, setNoChangeNozzles] = useState<Set<number>>(() => new Set(restoredDraft?.values.noChangeNozzleIds))
 
   /** Per-nozzle end readings: nozzleId → raw string input */
   const [endReadings, setEndReadings] = useState<Record<number, string>>(() =>
     ({ ...emptyEndReadings(shift), ...restoredDraft?.values.endReadings })
   )
-  const [cash,              setCash]              = useState(() => restoredDraft?.values.cash ?? '')
-  const [upi,               setUpi]               = useState(() => restoredDraft?.values.upi ?? '')
-  const [card,              setCard]              = useState(() => restoredDraft?.values.card ?? '')
-  const [fleetCard,         setFleetCard]         = useState(() => restoredDraft?.values.fleetCard ?? '')
+  const [typedCash,         setCash]              = useState(() => restoredDraft?.values.cash ?? unlockedCount(shift, 'cashCollected'))
+  const [cashCounts,        setCashCounts]        = useState<DenominationCounts | null>(() => restoredDraft?.values.cashCounts ?? null)
+  const [typedUpi,          setUpi]               = useState(() => restoredDraft?.values.upi ?? unlockedCount(shift, 'upiCollected'))
+  const [typedCard,         setCard]              = useState(() => restoredDraft?.values.card ?? unlockedCount(shift, 'cardCollected'))
+  const [typedFleetCard,    setFleetCard]         = useState(() => restoredDraft?.values.fleetCard ?? unlockedCount(shift, 'fleetCardCollected'))
   const [discrepancyReason, setDiscrepancyReason] = useState(() => restoredDraft?.values.discrepancyReason ?? '')
+  const [testLitres,        setTestLitres]        = useState<Record<number, string>>(() => restoredDraft?.values.testLitres ?? {})
+  const [testLitresNote,    setTestLitresNote]    = useState(() => restoredDraft?.values.testLitresNote ?? '')
   const [handoverDetails,   setHandoverDetails]   = useState(() => restoredDraft?.values.handoverDetails ?? EMPTY_HANDOVER_DETAILS)
   const [submitAttempt,     setSubmitAttempt]     = useState<SubmitAttempt | null>(() => restoredDraft?.values.submitAttempt ?? null)
   const [reviewedRequest,   setReviewedRequest]   = useState<CloseShiftRequest | null>(null)
@@ -117,7 +144,8 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
     queryFn:  pumpApi.getMyPumps,
     staleTime: 5 * 60_000,
   })
-  const escalationThreshold = pumps.find((p) => p.id === shift.pumpId)?.discrepancyEscalationThreshold ?? null
+  const pumpSettings = pumps.find((p) => p.id === shift.pumpId)
+  const escalationThreshold = pumpSettings?.discrepancyEscalationThreshold ?? null
 
   const { data: operators = [] } = useQuery({
     queryKey: ['operators', shift.pumpId],
@@ -136,6 +164,19 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
     refetchInterval: 30_000,
     enabled: closedResult === null,
   })
+
+  const { drops, confirmedTotal: cashDropped, pendingDrops } = useShiftCashDrops(shift.pumpId, shift.id, closedResult === null)
+
+  // A blind count locks the collections: readings first with no amounts, then the count, then the expected figures.
+  const blindCount = latestShift.blindCountRequired ? latestShift.blindCount ?? null : null
+  const needsBlindCount = (latestShift.blindCountRequired ?? false) && blindCount === null
+  const cash = blindCount ? String(blindCount.cashCollected) : typedCash
+  const upi = blindCount ? String(blindCount.upiCollected) : typedUpi
+  const card = blindCount ? String(blindCount.cardCollected) : typedCard
+  const fleetCard = blindCount ? String(blindCount.fleetCardCollected) : typedFleetCard
+  const [operatorSplit, setOperatorSplit] = useState<OperatorCollectionRows>({})
+  const blindCountEntry = useBlindCount(latestShift, () => reloadShift())
+  const [confirmingCount, setConfirmingCount] = useState(false)
 
   const availableFuelTypes = shift.fuelReadings.map((r) => r.fuelType)
   const {
@@ -174,29 +215,36 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
   const newCreditTotal = creditRows.reduce((s, r) => s + emptyNum(r.amount), 0)
   const {
     perFuelSales, totalDue, creditTotal, totalCollected, diffPaise, diff,
-    readingsComplete, readingsBelowStart, paymentTouched, isBalanced, hasDiscrepancy, canRoundOff,
+    readingsComplete, readingsBelowStart, testLitresInvalid, paymentTouched, isBalanced, hasDiscrepancy, canRoundOff,
+    roundingPaise,
   } = computeCloseShiftTotals({
-    fuelReadings: shift.fuelReadings, endReadings, noChangeNozzles,
-    cash, upi, card, fleetCard, preRecordedTotal, newCreditTotal,
+    fuelReadings: shift.fuelReadings, endReadings, testLitres, noChangeNozzles,
+    cash, upi, card, fleetCard, preRecordedTotal, newCreditTotal, cashDropped,
+    roundingTolerance: pumpSettings?.roundingTolerance ?? DEFAULT_ROUNDING_TOLERANCE,
   })
   const reasonFilled     = discrepancyReason.trim().length > 0
+  const testLitresNoteNeeded = anyAboveTestLimit(perFuelSales.map((sale) => sale.testLitres), pumpSettings?.maxTestLitresPerNozzle)
   const incomingChosen   = !isHandover || handoverDetails.incomingOperatorId !== null
   const missingReadingCount = shift.fuelReadings.filter((r) => (endReadings[r.nozzleId] ?? '') === '').length
   const stillNeeded = stillNeededItems({
     isHandover, incomingChosen, missingReadingCount, readingsBelowStart, paymentTouched,
-    creditRows, hasDiscrepancy, reasonFilled,
+    handoverVerified: handoverDetails.physicalCashVerified && handoverDetails.meterReadingsVerified,
+    creditRows, hasDiscrepancy, reasonFilled, pendingDropCount: pendingDrops.length,
+    testLitresInvalid, testLitresNoteMissing: testLitresNoteNeeded && testLitresNote.trim() === '',
   }).map((item) => stillNeededLabel(item, t))
-  const canClose = stillNeeded.length === 0
+  const canClose = stillNeeded.length === 0 && !needsBlindCount
+  const canSaveCount = readingsComplete && !readingsBelowStart && blindCountEntry.anyEntered
   const hasUnsavedChanges = Object.values(endReadings).some(v => v !== '')
     || cash !== '' || upi !== '' || card !== '' || fleetCard !== ''
     || creditRows.length > 0 || discrepancyReason.trim() !== ''
+    || Object.values(testLitres).some(v => v !== '')
     || handoverDetails.incomingOperatorId !== null || handoverDetails.notes.trim() !== ''
 
   // ── Draft kept on this device ───────────────────────────────────────────────
 
   const draftValues: CloseShiftDraft = {
-    endReadings, noChangeNozzleIds: [...noChangeNozzles], cash, upi, card, fleetCard, discrepancyReason,
-    handoverDetails, creditRows, submitAttempt,
+    endReadings, noChangeNozzleIds: [...noChangeNozzles], cash, cashCounts, upi, card, fleetCard, discrepancyReason,
+    testLitres, testLitresNote, handoverDetails, creditRows, submitAttempt,
   }
   useSaveDraft(draftName, draftValues, hasUnsavedChanges && closedResult === null)
 
@@ -204,8 +252,11 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
     removeDraft(draftName)
     setRestoredDraft(null)
     setEndReadings(emptyEndReadings(shift))
+    setTestLitres({})
+    setTestLitresNote('')
     setNoChangeNozzles(new Set())
     setCash('')
+    setCashCounts(null)
     setUpi('')
     setCard('')
     setFleetCard('')
@@ -218,8 +269,10 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
 
   // ── Credit row helpers ──────────────────────────────────────────────────────
 
-  const priceForFuelType = (ft: string): number | null =>
-    shift.fuelReadings.find((r) => r.fuelType === ft)?.priceSnapshot ?? null
+  const priceForFuelType = (ft: string): number | null => {
+    const reading = shift.fuelReadings.find((r) => r.fuelType === ft)
+    return reading ? currentPriceOf(reading) : null
+  }
 
   const toggleNoChange = (nozzleId: number, startReading: number) => {
     const wasNoChange = noChangeNozzles.has(nozzleId)
@@ -243,8 +296,13 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
   }
 
   const showSubmitError = (fallback: string) => (err: unknown) => {
-    setServerError(parseApiError(err, fallback))
+    const blocked = blockedCreditOf(err)
+    const largeLitres = isLargeLitresRefusal(err)
+    setBlockedCredit(blocked)
+    setLargeLitresMessage(largeLitres ? parseApiError(err, fallback) : null)
+    setServerError(blocked || largeLitres ? null : parseApiError(err, fallback))
     reloadShift()
+    queryClient.invalidateQueries({ queryKey: ['cashDrops', shift.pumpId, shift.id] })
   }
 
   const closeMutation = useMutation({
@@ -280,13 +338,16 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
 
     const result = buildCloseShiftRequest({
       fuelReadings: shift.fuelReadings, endReadings, readingsBelowStart, creditRows,
-      cash, upi, card, fleetCard, creditTotal, discrepancyReason,
+      cash, cashDenominations: blindCount ? blindCount.cashDenominations ?? undefined : cashCounts ? toDenominations(cashCounts) : undefined,
+      upi, card, fleetCard, creditTotal, discrepancyReason,
+      testLitres, testLitresNote: testLitresNoteNeeded ? testLitresNote : '',
     })
     if ('error' in result) {
       setServerError(result.error)
       return
     }
-    setReviewedRequest(result.request)
+    const operatorCollections = operatorCollectionsOf(operatorSplit)
+    setReviewedRequest(operatorCollections.length > 0 ? { ...result.request, operatorCollections } : result.request)
     setReviewedFigures({ totalDue, totalCollected, diff, creditEntryCount: preRecordedEntries.length + creditRows.length })
     setStep('review')
   }
@@ -299,9 +360,15 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
     return attempt.key
   }
 
-  const confirmClose = () => {
+  const confirmClose = (blockedCreditReason?: string, litresConfirmed = largeLitresConfirmed) => {
     if (!reviewedRequest) return
     setServerError(null)
+    setBlockedCredit(null)
+    setLargeLitresMessage(null)
+    const withCredit: CloseShiftRequest = blockedCreditReason
+      ? { ...reviewedRequest, allowBlockedCredit: true, blockedCreditReason }
+      : reviewedRequest
+    const closing: CloseShiftRequest = litresConfirmed ? { ...withCredit, largeLitresConfirmed: true } : withCredit
     if (isHandover && handoverDetails.incomingOperatorId !== null) {
       const request: CreateHandoverRequest = {
         outgoingShiftId: shift.id,
@@ -309,16 +376,24 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
         physicalCashVerified: handoverDetails.physicalCashVerified,
         meterReadingsVerified: handoverDetails.meterReadingsVerified,
         notes: handoverDetails.notes.trim() || undefined,
-        closing: reviewedRequest,
+        closing,
       }
       handoverMutation.mutate({ request, idempotencyKey: keyFor(request) })
       return
     }
-    closeMutation.mutate({ request: reviewedRequest, idempotencyKey: keyFor(reviewedRequest) })
+    closeMutation.mutate({ request: closing, idempotencyKey: keyFor(closing) })
+  }
+
+  const confirmLargeLitres = () => {
+    setLargeLitresConfirmed(true)
+    confirmClose(undefined, true)
   }
 
   const backToForm = () => {
     setServerError(null)
+    setBlockedCredit(null)
+    setLargeLitresMessage(null)
+    setLargeLitresConfirmed(false)
     setStep('form')
   }
 
@@ -329,16 +404,16 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
   }
 
   const handleRoundOff = () => {
-    const newCashPaise = toPaise(emptyNum(cash)) - diffPaise
-    if (newCashPaise < 0) {
+    const newCashPaise = roundedOffCashPaise(cash, diffPaise)
+    if (newCashPaise === null) {
       setServerError(t('close.errors.roundOffNegative'))
       return
     }
+    setCashCounts(null)
     setCash(newCashPaise === 0 ? '' : (newCashPaise / 100).toFixed(2))
   }
 
-  const restInCashPaise = Math.max(0,
-    toPaise(totalDue) - toPaise(emptyNum(upi)) - toPaise(emptyNum(card)) - toPaise(emptyNum(fleetCard)) - toPaise(creditTotal))
+  const restInCashPaise = cashStillDuePaise({ totalDue, cashDropped, upi, card, fleetCard, creditTotal })
 
   const soldByUnit = perFuelSales
     .filter(({ reading }) => (endReadings[reading.nozzleId] ?? '') !== '')
@@ -353,11 +428,12 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
     sold: soldByUnit,
     totalDue: soldByUnit.length > 0 ? totalDue : null,
     payments: paymentTouched
-      ? { cash: emptyNum(cash), upi: emptyNum(upi), card: emptyNum(card), fleetCard: emptyNum(fleetCard), credit: creditTotal }
+      ? { cash: emptyNum(cash), dropped: cashDropped, upi: emptyNum(upi), card: emptyNum(card), fleetCard: emptyNum(fleetCard), credit: creditTotal }
       : null,
     totalCollected: paymentTouched ? totalCollected : null,
     diff: isBalanced || hasDiscrepancy ? diff : null,
     approvalLimit: hasDiscrepancy && needsOwnerApproval(diff, escalationThreshold) ? escalationThreshold : null,
+    expectedInBag: cashDropped > 0 && soldByUnit.length > 0 ? restInCashPaise / 100 : null,
   }
 
   const closeAndForget = () => {
@@ -366,8 +442,9 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
   }
   const { requestClose, isConfirming, discard, keepEditing } = useConfirmDiscard(hasUnsavedChanges, closeAndForget)
 
-  // Closing is a completing action, so the header is success; it changes only once the totals show a real difference.
-  const totalsEntered = readingsComplete && paymentTouched
+  // Closing is a completing action, so the header is success; it changes only once the totals show a real difference,
+  // and never before a blind count, where its colour would give away the expected amount.
+  const totalsEntered = !needsBlindCount && readingsComplete && paymentTouched
   const headerTone: ModalTone = totalsEntered && hasDiscrepancy
     ? diff < 0 ? 'danger' : 'warning'
     : 'success'
@@ -386,13 +463,16 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
 
   const footer = step === 'form' ? (
     <>
-      {!summaryBesideForm && (
+      {!summaryBesideForm && !needsBlindCount && (
         <CloseShiftSummaryBar figures={summaryFigures} stillNeeded={stillNeeded} stillNeededId={stillNeededId} />
       )}
-      <CloseShiftFooter canReview={canClose} isHandover={isHandover} stillNeededId={stillNeededId} onCancel={requestClose} />
+      <CloseShiftFooter canReview={canClose} isHandover={isHandover} stillNeededId={stillNeededId} onCancel={requestClose}
+        saveCount={needsBlindCount
+          ? { canSave: canSaveCount, isSaving: blindCountEntry.isSaving, onSave: () => setConfirmingCount(true) }
+          : undefined} />
     </>
   ) : step === 'review' && reviewedFigures ? (
-    <CloseShiftReviewActions isHandover={isHandover} isSubmitting={isSubmitting} onConfirm={confirmClose} onEdit={backToForm} />
+    <CloseShiftReviewActions isHandover={isHandover} isSubmitting={isSubmitting} onConfirm={() => confirmClose()} onEdit={backToForm} />
   ) : step === 'done' && reviewedFigures && closedResult ? (
     <CloseShiftSummaryActions
       isPreparingPrint={printMutation.isPending}
@@ -435,7 +515,7 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
               amount: value,
             }))}
             totalDue={reviewedFigures.totalDue}
-            payments={{ cash: emptyNum(cash), upi: emptyNum(upi), card: emptyNum(card), fleetCard: emptyNum(fleetCard), credit: creditTotal }}
+            payments={{ cash: emptyNum(cash), dropped: cashDropped, upi: emptyNum(upi), card: emptyNum(card), fleetCard: emptyNum(fleetCard), credit: creditTotal }}
             creditEntryCount={reviewedFigures.creditEntryCount}
             totalCollected={reviewedFigures.totalCollected}
             diff={reviewedFigures.diff}
@@ -443,6 +523,13 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
             escalationThreshold={escalationThreshold}
             serverError={serverError}
           />
+        )}
+        {step === 'review' && blockedCredit && (
+          <BlockedCreditPanel clients={blockedCredit} canAllow={role === 'OWNER' || role === 'ADMIN'}
+            isSubmitting={isSubmitting} onAllow={confirmClose} />
+        )}
+        {step === 'review' && largeLitresMessage && (
+          <LargeLitresConfirmation message={largeLitresMessage} isSubmitting={isSubmitting} onConfirm={confirmLargeLitres} />
         )}
 
         {step === 'done' && reviewedFigures && closedResult && (
@@ -453,12 +540,17 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
             diff={reviewedFigures.diff}
             creditEntryCount={reviewedFigures.creditEntryCount}
             isEscalated={closedResult.status === 'CLOSED_DISCREPANCY_PENDING_APPROVAL'}
+            roundingAdjustment={roundingPaise / 100}
+            priceChangeLines={perFuelSales.filter(({ parts }) => parts.length > 1).map(({ reading, parts }) => ({
+              label: t('close.nozzleLine', { number: nozzleNumberById[reading.nozzleId] ?? '?', fuel: codeLabel(reading.fuelType) }),
+              text: pricedPartsText(parts, FUEL_UNIT[reading.fuelType] ?? 'L'),
+            }))}
             printError={printError}
           />
         )}
 
         {step === 'form' && (
-          <div className={summaryBesideForm ? 'ui-close-layout' : undefined}>
+          <div className={summaryBesideForm && !needsBlindCount ? 'ui-close-layout' : undefined}>
             <div className="min-w-0 space-y-5">
               {restoredDraft && (
                 <DraftRestoredNotice savedAt={restoredDraft.savedAt} onDiscard={discardRestoredEntries} />
@@ -479,13 +571,14 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
 
               <Section label="1" title={t('close.sections.endReadings')}>
                 <div className="ui-close-readings">
-                  {perFuelSales.map(({ reading, sold, isBelowStart }, index) => (
+                  {perFuelSales.map(({ reading, sold, parts, isBelowStart }, index) => (
                     <ReadingField
                       key={reading.nozzleId}
                       label={t('close.nozzleLine', { number: nozzleNumberById[reading.nozzleId] ?? '?', fuel: codeLabel(reading.fuelType) })}
                       startValue={reading.startReading}
                       soldUnits={sold}
-                      pricePerUnit={reading.priceSnapshot}
+                      pricePerUnit={currentPriceOf(reading)}
+                      parts={parts}
                       value={endReadings[reading.nozzleId] ?? ''}
                       onChange={(v) => setEndReadings((prev) => ({ ...prev, [reading.nozzleId]: v }))}
                       unitLabel={FUEL_UNIT[reading.fuelType] ?? 'L'}
@@ -493,11 +586,34 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
                       noChange={noChangeNozzles.has(reading.nozzleId)}
                       onNoChangeToggle={() => toggleNoChange(reading.nozzleId, reading.startReading)}
                       focusOnOpen={index === 0}
+                      hideAmounts={needsBlindCount}
                     />
                   ))}
                 </div>
+                <TestLitresFields
+                  nozzles={perFuelSales.map(({ reading, meterLitres, testLitresInvalid: invalid }) => ({
+                    nozzleId: reading.nozzleId,
+                    label: t('close.nozzleLine', { number: nozzleNumberById[reading.nozzleId] ?? '?', fuel: codeLabel(reading.fuelType) }),
+                    meterLitres: (endReadings[reading.nozzleId] ?? '') === '' ? null : meterLitres,
+                    invalid,
+                  }))}
+                  values={testLitres}
+                  onChange={(nozzleId, value) => setTestLitres((prev) => ({ ...prev, [nozzleId]: value }))}
+                  testVolume={pumpSettings?.testVolumeLitres}
+                  maxTestLitres={pumpSettings?.maxTestLitresPerNozzle}
+                  noteNeeded={testLitresNoteNeeded}
+                  note={testLitresNote}
+                  onNoteChange={setTestLitresNote}
+                />
               </Section>
 
+              {needsBlindCount ? (
+                <Section label="2" title={t('blindCount.title')}>
+                  <div className="space-y-4">
+                    <BlindCountFields entry={blindCountEntry} />
+                  </div>
+                </Section>
+              ) : (<>
               <CreditSalesSection
                 shift={shift}
                 preRecordedEntries={preRecordedEntries}
@@ -518,35 +634,61 @@ export default function CloseShiftModal({ shift, onClose, onOpenNextShift, hando
                 onRemoveRow={removeCreditRow}
               />
 
-              <PaymentSection
-                cash={cash} upi={upi} card={card} fleetCard={fleetCard}
-                onCashChange={setCash} onUpiChange={setUpi} onCardChange={setCard} onFleetCardChange={setFleetCard}
-                restInCashPaise={restInCashPaise}
-                creditTotal={creditTotal}
-              />
+              <CashDropsAtClose pumpId={shift.pumpId} drops={drops} confirmedTotal={cashDropped} />
+
+              {blindCount ? (
+                <BlindCountSection count={blindCount} creditTotal={creditTotal} />
+              ) : (
+                <PaymentSection
+                  cash={cash} cashCounts={cashCounts} upi={upi} card={card} fleetCard={fleetCard}
+                  onCashChange={setCash} onCashCountsChange={setCashCounts}
+                  onUpiChange={setUpi} onCardChange={setCard} onFleetCardChange={setFleetCard}
+                  restInCashPaise={restInCashPaise}
+                  cashDropped={cashDropped}
+                  creditTotal={creditTotal}
+                />
+              )}
+
+              {(latestShift.otherOperators ?? []).length > 0 && (
+                <OperatorCollectionsSection shift={latestShift} rows={operatorSplit} onChange={setOperatorSplit} />
+              )}
 
               {hasDiscrepancy && (
                 <DiscrepancySection
                   diff={diff}
-                  canRoundOff={canRoundOff}
+                  canRoundOff={canRoundOff && blindCount === null}
                   onRoundOff={handleRoundOff}
                   reason={discrepancyReason}
                   onReasonChange={setDiscrepancyReason}
                 />
               )}
 
+              </>)}
+
               {serverError && (
                 <p role="alert" className="ui-alert ui-alert-danger">{serverError}</p>
               )}
             </div>
 
-            {summaryBesideForm && (
+            {summaryBesideForm && !needsBlindCount && (
               <CloseShiftSummaryPanel figures={summaryFigures} stillNeeded={stillNeeded} stillNeededId={stillNeededId} />
             )}
           </div>
         )}
     </Modal>
+    {confirmingCount && (
+      <SaveBlindCountDialog
+        onConfirm={() => { setConfirmingCount(false); blindCountEntry.save() }}
+        onCancel={() => setConfirmingCount(false)}
+      />
+    )}
     {isConfirming && <DiscardChangesDialog formName={title} onDiscard={discard} onKeepEditing={keepEditing} />}
     </>
   )
+}
+
+/** A count saved while the pump still counted blind starts the fields once blind counting is switched off. */
+function unlockedCount(shift: Shift, field: 'cashCollected' | 'upiCollected' | 'cardCollected' | 'fleetCardCollected'): string {
+  if (shift.blindCountRequired || !shift.blindCount) return ''
+  return String(shift.blindCount[field])
 }

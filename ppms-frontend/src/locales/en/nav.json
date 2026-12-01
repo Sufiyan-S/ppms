@@ -3,6 +3,7 @@
     "myShift": "My Shift",
     "overview": "Overview",
     "approvals": "Approvals",
+    "dayClose": "Day Close",
     "shifts": "Shifts",
     "shiftPlanning": "Shift Planning",
     "inventory": "Inventory",
@@ -14,11 +15,15 @@
     "payroll": "Payroll",
     "products": "Products",
     "auditLog": "Audit Log",
+    "suppliers": "Suppliers",
     "settlements": "Settlements",
+    "bankReconciliation": "Bank Reconciliation",
     "balanceSheets": "Balance Sheets",
     "reports": "Reports",
+    "radar": "Radar",
     "setup": "Setup",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "monthClose": "Month Close"
   },
   "bottomTabs": {
     "label": "Quick",

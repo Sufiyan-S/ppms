@@ -19,13 +19,13 @@ export interface AncillaryProduct {
   /** 4–8 digit HSN code printed on tax invoices. */
   hsnCode?: string | null
   status: AncillaryProductStatus
-  /** Cost price of the oldest active FIFO lot. Null when out of stock. */
+  /** Cost price of the oldest active FIFO lot. Null when out of stock or for a role that may not see cost. */
   fifoCostPricePerUnit: number | null
   /**
    * All active FIFO lots in consumption order (oldest first).
-   * Used by the SellDialog to compute accurate multi-batch projected profit.
+   * Used by the SellDialog to compute accurate multi-batch projected profit; costPricePerUnit is null for a role that may not see cost.
    */
-  activeFifoLots: { remainingQuantity: number; originalQuantity: number; costPricePerUnit: number }[]
+  activeFifoLots: { remainingQuantity: number; originalQuantity: number; costPricePerUnit: number | null }[]
   /** Selling price in effect now. Null until an Owner or Admin sets one; the product cannot be sold before that. */
   currentSellingPricePerUnit: number | null
   /** Units sold on the pump's current business day. */
@@ -51,7 +51,8 @@ export interface AncillaryStockDelivery {
   productId: number
   pumpId: number
   quantityUnits: number
-  costPricePerUnit: number
+  /** Null, like the GST amounts below, for a role that may not see cost. */
+  costPricePerUnit: number | null
   deliveryDate: string
   invoiceReference: string | null
   notes: string | null
@@ -59,6 +60,15 @@ export interface AncillaryStockDelivery {
   /** True when the delivery was recorded with a past date (historical stock entry). */
   isBackfilled: boolean
   createdAt: string
+  /** GST input from the supplier's bill; all null when the purchase carries no GST details. */
+  gstSupplierName: string | null
+  gstSupplierGstin: string | null
+  gstInvoiceDate: string | null
+  gstTaxableValue: number | null
+  gstRatePercent: number | null
+  cgstAmount: number | null
+  sgstAmount: number | null
+  igstAmount: number | null
 }
 
 export interface AncillarySale {
@@ -103,6 +113,8 @@ export interface UpdateProductRequest {
 
 export interface SetProductPriceRequest {
   pricePerUnit: number
+  /** YYYY-MM-DD, today or earlier: the first day the price applies. Empty means from now. */
+  effectiveFrom?: string
 }
 
 export interface RecordStockDeliveryRequest {
@@ -111,6 +123,16 @@ export interface RecordStockDeliveryRequest {
   deliveryDate: string   // YYYY-MM-DD
   invoiceReference?: string
   notes?: string
+  /** The bill's GST; the invoice reference is then required as the bill number. */
+  gst?: PurchaseGstRequest
+}
+
+export interface PurchaseGstRequest {
+  supplierName: string
+  supplierGstin: string
+  invoiceDate: string
+  taxableValue: number
+  gstRatePercent: number
 }
 
 export interface AncillaryLotDetail {
@@ -119,7 +141,8 @@ export interface AncillaryLotDetail {
   deliveryDate: string
   /** Invoice / bill number from the stock-in delivery. Null if not recorded at delivery time. */
   invoiceReference: string | null
-  costPricePerUnit: number
+  /** Null for a role that may not see cost. */
+  costPricePerUnit: number | null
   remainingQuantity: number
   originalQuantity: number
   status: AncillaryLotStatus
@@ -142,6 +165,11 @@ export interface RecordAncillarySaleRequest {
   clientName?: string
   billNo?: string
   notes?: string
+  /** A listed vehicle of the credit client; preferred over vehicleRegistration. */
+  vehicleId?: number
+  vehicleRegistration?: string
+  driverName?: string
+  driverPhone?: string
 }
 
 /**
@@ -160,7 +188,12 @@ export interface BackfillSaleRequest {
   clientName?: string
   billNo?: string
   notes?: string
+  /** The price per unit the sale was made at; empty uses the price in effect on saleDate. */
+  sellingPricePerUnit?: number
 }
+
+const withIdempotencyKey = (idempotencyKey?: string) =>
+  idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined
 
 export const ancillaryApi = {
   getProducts: (pumpId: number): Promise<AncillaryProduct[]> =>
@@ -187,8 +220,8 @@ export const ancillaryApi = {
   getDeliveries: (pumpId: number, page = 0, size = 10): Promise<PagedResponse<AncillaryStockDelivery>> =>
     client.get(`/pumps/${pumpId}/ancillary/deliveries`, { params: { page, size } }).then(r => r.data),
 
-  recordSale: (pumpId: number, data: RecordAncillarySaleRequest): Promise<AncillarySale> =>
-    client.post(`/pumps/${pumpId}/ancillary/sales`, data).then(r => r.data),
+  recordSale: (pumpId: number, data: RecordAncillarySaleRequest, idempotencyKey?: string): Promise<AncillarySale> =>
+    client.post(`/pumps/${pumpId}/ancillary/sales`, data, withIdempotencyKey(idempotencyKey)).then(r => r.data),
 
   getSales: (pumpId: number, page = 0, size = 10): Promise<PagedResponse<AncillarySale>> =>
     client.get(`/pumps/${pumpId}/ancillary/sales`, { params: { page, size } }).then(r => r.data),
@@ -199,6 +232,6 @@ export const ancillaryApi = {
   updateLot: (pumpId: number, lotId: number, data: UpdateLotRequest): Promise<AncillaryLotDetail> =>
     client.patch(`/pumps/${pumpId}/ancillary/lots/${lotId}`, data).then(r => r.data),
 
-  backfillSale: (pumpId: number, data: BackfillSaleRequest): Promise<AncillarySale> =>
-    client.post(`/pumps/${pumpId}/ancillary/sales/backfill`, data).then(r => r.data),
+  backfillSale: (pumpId: number, data: BackfillSaleRequest, idempotencyKey?: string): Promise<AncillarySale> =>
+    client.post(`/pumps/${pumpId}/ancillary/sales/backfill`, data, withIdempotencyKey(idempotencyKey)).then(r => r.data),
 }

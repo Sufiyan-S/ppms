@@ -10,13 +10,23 @@ import { LoadingButton } from '../../components/LoadingButton'
 import { MoneyText } from '../../components/AmountText'
 import { parseApiError } from '../../utils/apiError'
 import { formatCurrency } from '../../utils/format'
-import { formatIstDateTime } from '../../utils/date'
+import { formatIstDateTime, localDateInputValue } from '../../utils/date'
 import { parseSellingPrice } from './ancillaryFormat'
 import { priceHistoryKey, useSetSellingPrice } from './useSetSellingPrice'
 
 const HISTORY_ROWS = 5
 
-/** Sets a product's selling price: today's price, the new one with how far it moves, and the last few prices. */
+/** The buying cost of the newest lot still in stock, or null when nothing is in stock. */
+function latestLotCost(product: AncillaryProduct): number | null {
+  const lots = product.activeFifoLots ?? []
+  return lots.length > 0 ? lots[lots.length - 1].costPricePerUnit : null
+}
+
+/**
+ * Sets a product's selling price: today's price, the new one with how far it moves, and the last few prices. An earlier
+ * "effective from" day lets a past sale be backfilled at the price it was made at; a price below the newest lot's cost
+ * is warned about but allowed.
+ */
 export function SetPriceDialog({
   pumpId, product, onClose,
 }: {
@@ -26,9 +36,13 @@ export function SetPriceDialog({
 }) {
   const { t } = useTranslation(['ancillary', 'common'])
   const [priceText, setPriceText] = useState('')
+  const [effectiveFrom, setEffectiveFrom] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
   const currentPrice = product.currentSellingPricePerUnit
   const newPrice = parseSellingPrice(priceText)
+  const today = localDateInputValue()
+  const buyingCost = latestLotCost(product)
+  const belowCost = newPrice != null && buyingCost != null && newPrice < buyingCost
 
   const { data: history = [], isLoading: historyLoading } = useQuery({
     queryKey: priceHistoryKey(pumpId, product.id),
@@ -54,7 +68,7 @@ export function SetPriceDialog({
     e.preventDefault()
     if (newPrice == null) { setFieldError(t('setPrice.invalid')); return }
     setFieldError(null)
-    mutation.mutate(newPrice)
+    mutation.mutate({ pricePerUnit: newPrice, effectiveFrom: effectiveFrom || undefined })
   }
 
   return (
@@ -93,6 +107,16 @@ export function SetPriceDialog({
           onChange={e => setPriceText(e.target.value)}
           data-autofocus
         />
+      </FormField>
+
+      {belowCost && (
+        <p role="status" className="ui-alert ui-alert-warning text-sm">
+          {t('setPrice.belowCost', { cost: formatCurrency(buyingCost) })}
+        </p>
+      )}
+
+      <FormField label={t('setPrice.effectiveFrom')} help={t('setPrice.effectiveFromHelp')}>
+        <input type="date" value={effectiveFrom} max={today} onChange={e => setEffectiveFrom(e.target.value)} />
       </FormField>
 
       {mutation.error && (

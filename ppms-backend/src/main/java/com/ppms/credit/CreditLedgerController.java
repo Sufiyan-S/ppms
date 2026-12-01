@@ -1,16 +1,20 @@
 package com.ppms.credit;
 
 import com.ppms.audit.AuditAction;
+import com.ppms.collection.UpiPaymentLink;
 import com.ppms.audit.AuditService;
 import com.ppms.common.dto.PagedResponse;
 import com.ppms.common.exception.BusinessException;
 import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
+import com.ppms.common.idempotency.IdempotencyService;
+import com.ppms.common.idempotency.IdempotentRequest;
 import com.ppms.common.text.ServerTextCodes;
 import com.ppms.pump.PumpLocation;
 import com.ppms.pump.PumpLocationRepository;
 import com.ppms.user.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,11 +47,14 @@ public class CreditLedgerController {
     private final CreditInterestRunService interestRunService;
     private final CreditLedgerService ledgerService;
     private final CreditPaymentApprovalService paymentApprovalService;
+    private final CreditPaymentReversalService paymentReversalService;
+    private final IdempotencyService idempotencyService;
     private final CreditAgingService agingService;
     private final CreditLedgerQueryService queryService;
     private final CreditStatementRenderer statementRenderer;
     private final PumpLocationRepository pumpLocationRepository;
     private final AuditService auditService;
+    private final CreditLimitService creditLimitService;
 
     /**
      * GET /api/pumps/{pumpId}/credit-ledger
@@ -106,25 +113,52 @@ public class CreditLedgerController {
     /**
      * POST /api/pumps/{pumpId}/credit-ledger/{clientId}/payments
      * Records a payment settlement against the client's outstanding balance.
-     * Owner/Admin/Manager; payments above the pump's threshold wait for Owner/Admin approval.
+     * Owner/Admin/Manager; a manager's payment above the pump's threshold or back-dated beyond its limit, and a
+     * post-dated cheque, wait for Owner/Admin approval. An Idempotency-Key header makes a resend return the first payment.
      */
     @PostMapping("/{clientId}/payments")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
-    public ResponseEntity<CreditPaymentResponse> recordPayment(
+    public ResponseEntity<?> recordPayment(
             @PathVariable Long pumpId,
             @PathVariable Long clientId,
             @Valid @RequestBody RecordPaymentRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
             @AuthenticationPrincipal User currentUser) {
+        return idempotencyService.runOnce(
+                IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, request),
+                () -> {
+                    CreditPayment payment = ledgerService.recordPayment(pumpId, clientId, request, currentUser);
+                    auditService.log(pumpId, AuditAction.CREDIT_PAYMENT_RECEIVED,
+                            "CreditPayment", payment.getId().toString(),
+                            "Payment ₹" + payment.getAmount() + " (" + payment.getPaymentMode() + ") for clientId="
+                                    + clientId + (request.isConfirmDuplicate()
+                                    ? ", recorded after a possible-duplicate warning for reference " + payment.getReferenceNo()
+                                    : ""),
+                            currentUser);
+                    return ResponseEntity.status(HttpStatus.CREATED)
+                            .body(queryService.toPaymentResponse(payment, currentUser.getFullName()));
+                });
+    }
 
-        CreditPayment payment = ledgerService.recordPayment(pumpId, clientId, request, currentUser);
-
-        auditService.log(pumpId, AuditAction.CREDIT_PAYMENT_RECEIVED,
-                "CreditPayment", payment.getId().toString(),
-                "Payment ₹" + payment.getAmount() + " (" + payment.getPaymentMode() + ") for clientId=" + clientId,
-                currentUser);
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(queryService.toPaymentResponse(payment, currentUser.getFullName()));
+    /**
+     * POST /api/pumps/{pumpId}/credit-ledger/payments/{paymentId}/reverse
+     * Reverses an approved payment today, with a reason and an optional bounce charge. Owner/Admin.
+     * An Idempotency-Key header makes a resend return the first reversal.
+     */
+    @PostMapping("/payments/{paymentId}/reverse")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<?> reversePayment(
+            @PathVariable Long pumpId,
+            @PathVariable Long paymentId,
+            @Valid @RequestBody ReversePaymentRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
+            @AuthenticationPrincipal User currentUser) {
+        return idempotencyService.runOnce(
+                IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, request),
+                () -> ResponseEntity.status(HttpStatus.CREATED).body(PaymentReversalResponse.of(
+                        paymentReversalService.reverse(pumpId, paymentId, request, currentUser))));
     }
 
     /**
@@ -142,7 +176,7 @@ public class CreditLedgerController {
 
     /**
      * PATCH /api/pumps/{pumpId}/credit-ledger/clients/{clientId}/credit-limit
-     * Updates the credit limit for a client. 0 = no limit.
+     * Sets a client's credit limit (0 allows no credit) or unlimited credit, with a reason kept in its history.
      */
     @PatchMapping("/clients/{clientId}/credit-limit")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
@@ -151,21 +185,16 @@ public class CreditLedgerController {
             @PathVariable Long clientId,
             @Valid @RequestBody UpdateCreditLimitRequest request,
             @AuthenticationPrincipal User currentUser) {
-
-        CreditClient client = clientAccessService.requireClientForPump(pumpId, clientId);
-
-        BigDecimal oldLimit = client.getCreditLimit();
-        client.setCreditLimit(request.getCreditLimit().setScale(2, RoundingMode.HALF_UP));
-        client = ledgerService.saveClient(client);
-
-        log.info("Credit limit updated: pump={}, client={}, newLimit={}", pumpId, clientId, client.getCreditLimit());
-
-        auditService.log(pumpId, AuditAction.CREDIT_LIMIT_CHANGED,
-                "CreditClient", clientId.toString(),
-                "Credit limit for " + client.getName() + " changed from ₹" + oldLimit + " to ₹" + client.getCreditLimit(),
-                currentUser);
-
+        CreditClient client = creditLimitService.changeLimit(pumpId, clientId, request, currentUser);
         return ResponseEntity.ok(queryService.toClientResponse(client));
+    }
+
+    /** GET /api/pumps/{pumpId}/credit-ledger/clients/{clientId}/credit-limit-changes — newest first. */
+    @GetMapping("/clients/{clientId}/credit-limit-changes")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER', 'ACCOUNTANT')")
+    public ResponseEntity<List<CreditLimitChangeResponse>> getCreditLimitChanges(@PathVariable Long pumpId,
+                                                                                @PathVariable Long clientId) {
+        return ResponseEntity.ok(creditLimitService.limitChanges(pumpId, clientId));
     }
 
     /**
@@ -280,11 +309,11 @@ public class CreditLedgerController {
             @AuthenticationPrincipal User currentUser) {
 
         CreditInterestCharge charge = ledgerService.waiveInterestCharge(
-                pumpId, clientId, chargeId, request.reason(), currentUser);
+                pumpId, clientId, chargeId, request.reason(), request.kind(), currentUser);
         auditService.log(pumpId, AuditAction.INTEREST_CHARGE_WAIVED,
                 "CreditInterestCharge", chargeId.toString(),
                 "Interest ₹" + charge.getAmount() + " for " + charge.getPeriodFrom() + " to " + charge.getPeriodTo()
-                        + " waived for clientId=" + clientId + ", reason=" + charge.getVoidReason(),
+                        + " waived for clientId=" + clientId + " (" + request.kind() + "), reason=" + charge.getVoidReason(),
                 currentUser);
         return ResponseEntity.noContent().build();
     }
@@ -357,8 +386,9 @@ public class CreditLedgerController {
         PumpLocation pump = pumpLocationRepository.findById(pumpId)
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.PUMP, "Pump not found"));
 
-        String html = statementRenderer.render(pump, client, queryService.getStatement(client, fromDate, toDate),
-                fromDate, toDate);
+        CreditStatement statement = queryService.getStatement(client, fromDate, toDate);
+        String html = statementRenderer.render(pump, client, statement, fromDate, toDate,
+                UpiPaymentLink.forPump(pump, statement.outstanding(), client.getName()));
 
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
@@ -383,13 +413,16 @@ public class CreditLedgerController {
      * Approves or rejects a PENDING_APPROVAL credit payment.
      * Accepted status values: APPROVED, REJECTED. The user who recorded the payment cannot act on it.
      * Once approved, the payment is counted in the client's outstanding balance.
+     * An Idempotency-Key header makes a resend return the first decision.
      */
     @PatchMapping("/payments/{paymentId}/approve")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
-    public ResponseEntity<CreditPaymentResponse> approvePayment(
+    public ResponseEntity<?> approvePayment(
             @PathVariable Long pumpId,
             @PathVariable Long paymentId,
             @RequestBody Map<String, String> body,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
             @AuthenticationPrincipal User currentUser) {
 
         String statusStr = body.get("status");
@@ -407,8 +440,13 @@ public class CreditLedgerController {
                     "Invalid status. Allowed: APPROVED, REJECTED");
         };
 
-        CreditPayment saved = paymentApprovalService.review(pumpId, paymentId, newStatus, body.get("reason"), currentUser);
-        String recordedByName = ledgerService.resolveRecordedByName(saved.getRecordedById());
-        return ResponseEntity.ok(queryService.toPaymentResponse(saved, recordedByName));
+        return idempotencyService.runOnce(
+                IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, body),
+                () -> {
+                    CreditPayment saved = paymentApprovalService.review(pumpId, paymentId, newStatus, body.get("reason"),
+                            currentUser);
+                    String recordedByName = ledgerService.resolveRecordedByName(saved.getRecordedById());
+                    return ResponseEntity.ok(queryService.toPaymentResponse(saved, recordedByName));
+                });
     }
 }

@@ -29,6 +29,8 @@ export default function AncillaryProductsPage() {
   const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
   const isManagerOrAbove = isOwnerOrAdmin || user?.role === 'MANAGER'
   const canSell = canPerformAction('product:record-sale', user?.role)
+  const canRecordStockIn = canPerformAction('product:stock-in', user?.role)
+  const canViewCost = canPerformAction('cost:view', user?.role)
 
   const { selectedPumpId: pumpId } = usePumpStore()
   const activeTab = useActiveTab(TAB_IDS, 'products')
@@ -69,7 +71,7 @@ export default function AncillaryProductsPage() {
     </button>
   )
   const primaryAction = activeTab === 'stock-in'
-    ? isManagerOrAbove && pumpId && (
+    ? canRecordStockIn && pumpId && (
       <button type="button" onClick={() => action.set('stock-in')} className="ui-btn ui-btn-primary inline-flex items-center gap-1.5">
         <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
         {t('stockInTab.record')}
@@ -124,8 +126,9 @@ export default function AncillaryProductsPage() {
             <StockInTab
               pumpId={pumpId}
               products={products.filter(p => p.status === 'ACTIVE')}
-              isManagerOrAbove={isManagerOrAbove}
-              isRecording={action.value === 'stock-in' && isManagerOrAbove}
+              canRecordStockIn={canRecordStockIn}
+              canViewCost={canViewCost}
+              isRecording={action.value === 'stock-in' && canRecordStockIn}
               onRecordClosed={action.remove}
               onRefresh={refreshProducts}
             />

@@ -38,6 +38,10 @@ public class BsFuelLine {
     @Column(name = "delivered_cost", nullable = false)
     @Builder.Default private BigDecimal deliveredCost = BigDecimal.ZERO;
 
+    /** Litres invoiced beyond what the receipt check found in the tank. */
+    @Column(name = "delivery_shortage_litres", nullable = false)
+    @Builder.Default private BigDecimal deliveryShortageLitres = BigDecimal.ZERO;
+
     // ── Fuel sold ─────────────────────────────────────────────────────────────
     @Column(name = "sold_litres", nullable = false)
     @Builder.Default private BigDecimal soldLitres = BigDecimal.ZERO;

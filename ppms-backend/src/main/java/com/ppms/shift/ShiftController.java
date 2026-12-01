@@ -36,6 +36,7 @@ public class ShiftController {
     private final ShiftBackfillService shiftBackfillService;
     private final AuditService auditService;
     private final IdempotencyService idempotencyService;
+    private final ShiftAmendmentService shiftAmendmentService;
 
     /**
      * GET /api/pumps/{pumpId}/shifts/active
@@ -108,21 +109,43 @@ public class ShiftController {
     }
 
     /**
+     * GET /api/pumps/{pumpId}/shifts/backfill/neighbour-readings
+     * Where the nozzle's shifts just before and after a backfilled shift's start closed and opened.
+     */
+    @GetMapping("/backfill/neighbour-readings")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<BackfillNeighbourReadingsResponse> getBackfillNeighbourReadings(
+            @PathVariable Long pumpId,
+            @RequestParam Long nozzleId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate shiftDate,
+            @RequestParam Long shiftDefinitionId) {
+        return ResponseEntity.ok(shiftBackfillService.neighbourReadings(pumpId, nozzleId, shiftDate, shiftDefinitionId));
+    }
+
+    /**
      * POST /api/pumps/{pumpId}/shifts/open
      * Opens a new shift. The authenticated user becomes the "opened by" user.
+     * An Idempotency-Key header makes a resend after a timeout return the opened shift instead of
+     * refusing it because its nozzles are now in use.
      */
     @PostMapping("/open")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
-    public ResponseEntity<ShiftResponse> openShift(
+    public ResponseEntity<?> openShift(
             @PathVariable Long pumpId,
             @Valid @RequestBody OpenShiftRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
             @AuthenticationPrincipal User currentUser) {
-        ShiftResponse response = shiftService.openShift(pumpId, request, currentUser);
-        auditService.log(response.getPumpId(), AuditAction.SHIFT_OPENED,
-                "Shift", response.getId().toString(),
-                "Shift opened on DU #" + response.getDuNumber() + " by operator " + response.getOperatorName(),
-                currentUser);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return idempotencyService.runOnce(
+                IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, request),
+                () -> {
+                    ShiftResponse response = shiftService.openShift(pumpId, request, currentUser);
+                    auditService.log(response.getPumpId(), AuditAction.SHIFT_OPENED,
+                            "Shift", response.getId().toString(),
+                            "Shift opened on DU #" + response.getDuNumber() + " by operator " + response.getOperatorName(),
+                            currentUser);
+                    return ResponseEntity.status(HttpStatus.CREATED).body(response);
+                });
     }
 
     /**
@@ -216,5 +239,26 @@ public class ShiftController {
             @Valid @RequestBody VoidCreditEntryRequest request,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(shiftService.voidCreditEntry(pumpId, shiftId, entryId, request.voidReason(), currentUser));
+    }
+
+    /**
+     * POST /api/pumps/{pumpId}/shifts/{id}/amend
+     * Corrects the closing readings and collections of a closed shift, with a reason. Owner or admin only.
+     */
+    @PostMapping("/{id}/amend")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    public ResponseEntity<ShiftResponse> amendShift(
+            @PathVariable Long pumpId,
+            @PathVariable Long id,
+            @Valid @RequestBody AmendShiftRequest request,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(shiftAmendmentService.amend(pumpId, id, request, currentUser));
+    }
+
+    /** GET /api/pumps/{pumpId}/shifts/{id}/amendments — every amendment of the shift, newest first. */
+    @GetMapping("/{id}/amendments")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public List<ShiftAmendmentService.AmendmentResponse> amendments(@PathVariable Long pumpId, @PathVariable Long id) {
+        return shiftAmendmentService.amendmentsOf(pumpId, id);
     }
 }

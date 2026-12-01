@@ -31,7 +31,8 @@
       "card": "Card (₹)",
       "fleetCard": "Fleet card (₹)",
       "creditTotal": "Credit sales total",
-      "fillRest": "Fill rest · ₹{{amount}}"
+      "fillRest": "Fill rest · ₹{{amount}}",
+      "cashInBag": "Cash in bag (₹)"
     },
     "validation": {
       "readingBelowStart": "End reading cannot be less than the start reading. Please correct the highlighted fields.",
@@ -51,7 +52,8 @@
     },
     "footer": {
       "reviewClose": "Review close",
-      "reviewHandover": "Review handover"
+      "reviewHandover": "Review handover",
+      "saveCount": "Save count & continue"
     },
     "liveSummary": {
       "title": "Summary",
@@ -68,13 +70,16 @@
       "title": "Still needed",
       "ready": "Ready to review",
       "incomingOperator": "Choose the incoming operator",
+      "handoverChecks": "Confirm the cash was counted together and the meters were checked",
       "endReadings_one": "End reading for {{count}} nozzle",
       "endReadings_other": "End readings for {{count}} nozzles",
       "readingsBelowStart": "Fix end readings below the start",
       "payments": "Payments collected",
       "creditEntries_one": "Finish {{count}} credit entry",
       "creditEntries_other": "Finish {{count}} credit entries",
-      "reason": "Reason for the difference"
+      "reason": "Reason for the difference",
+      "pendingDrops_one": "Confirm or reject {{count}} cash drop",
+      "pendingDrops_other": "Confirm or reject {{count}} cash drops"
     },
     "review": {
       "introHandover": "Handing over can't be undone. Check these figures with the operator.",
@@ -98,7 +103,8 @@
       "handingOver": "Handing over the shift",
       "closing": "Closing the shift",
       "confirmHandover": "Confirm handover",
-      "confirmClose": "Confirm close"
+      "confirmClose": "Confirm close",
+      "cashInBag": "Cash in bag"
     },
     "summary": {
       "totalDue": "Total due",
@@ -110,20 +116,16 @@
       "listed": "The difference is listed under Discrepancies for a manager to resolve.",
       "openNext": "Open next shift",
       "preparing": "Preparing the report",
-      "print": "Print / share"
+      "print": "Print / share",
+      "priceChanged": "The price changed during this shift",
+      "rounding": "A difference of {{amount}} was within the rounding allowance, so the shift balanced."
     },
     "discrepancy": {
       "short": "Shift is short by ₹{{amount}}",
       "excess": "Shift is over by ₹{{amount}}",
-      "collectedLess": "The operator collected less than the amount due.",
-      "collectedMore": "The operator collected more than the amount due.",
-      "roundOffOrReason": "Round it off into cash, or add a reason below.",
-      "reasonToClose": "Add a reason below to close this shift.",
       "roundOffTitle": "Adjust cash by ₹{{amount}} so the shift balances",
       "roundOff": "Round off ₹{{amount}} into cash",
-      "requiredToClose": "(required to close)",
-      "placeholder": "e.g. meter error",
-      "enterReason": "Enter a reason to enable closing"
+      "reasonPlaceholder": "Required to close, e.g. meter error"
     },
     "lateClose": {
       "title": "Shift close time adjusted",
@@ -136,6 +138,26 @@
       "reasonRequired": "Reason is required",
       "confirmDelete": "Confirm Delete",
       "subtotal": "Pre-recorded subtotal"
+    },
+    "drops": {
+      "title": "Cash dropped to the safe",
+      "confirmedTotal": "Confirmed",
+      "pendingNotice_one": "{{count}} drop is waiting. Confirm or reject it before closing.",
+      "pendingNotice_other": "{{count}} drops are waiting. Confirm or reject them before closing.",
+      "droppedToSafe": "Dropped to safe",
+      "expectedInBag": "Expected in bag",
+      "bagFigures": "Cash in the safe and in the bag"
+    },
+    "blockedCredit": {
+      "title": "Credit for these clients is blocked",
+      "overLimitClients": "Over limit: {{names}}",
+      "onHoldClients": "On hold: {{names}}",
+      "overdueClients": "Overdue: {{names}}",
+      "reason": "Reason for allowing this credit",
+      "reasonRequired": "Give a reason to allow the credit.",
+      "allow": "Allow and close",
+      "allowing": "Closing the shift",
+      "askOwner": "Ask the owner to approve, or go back and remove the entry."
     }
   },
   "handover": {
@@ -243,7 +265,8 @@
       "parentDisabled": "Parent account disabled",
       "creditDisabled": "Credit disabled",
       "overLimit": "Over credit limit",
-      "cycleOverdue": "Billing cycle overdue"
+      "cycleOverdue": "Billing cycle overdue",
+      "onHold": "Credit on hold: long overdue"
     }
   },
   "creditEntries": {
@@ -268,7 +291,13 @@
     "stillNeededAction": "Resolution action",
     "choosePlaceholder": "Choose an action…",
     "investigationHint": "The shortage stays open: it still shows for payroll and must get a final action later.",
-    "note": "Note"
+    "note": "Note",
+    "recoveredAmount": "Cash recovered",
+    "recoveredHint": "Leave blank for the full {{amount}}. Less leaves the rest to deduct from salary or waive.",
+    "recoveredInvalid": "Enter more than ₹0 and at most {{amount}}.",
+    "alreadyRecovered": "Already recovered",
+    "stillToResolve": "Still to resolve",
+    "cannotWaiveOwnClose": "You closed this shift, so another manager or the owner must waive it."
   },
   "components": {
     "operatorPicker": {
@@ -341,9 +370,16 @@
     "loadFailed": "Could not load your shift. Check your connection and refresh.",
     "noOpenShift": "No open shift.",
     "askManager": "Ask your manager to open your shift.",
-    "addCreditSale": "+ Credit sale"
+    "addCreditSale": "+ Credit sale",
+    "dropCash": "Drop cash to safe"
   },
   "open": {
+    "window": {
+      "heading": "Shift window",
+      "hint": "The next shift starts soon. Choose which window this shift belongs to; it is chosen for you below.",
+      "endsAt": "Now · ends {{end}}",
+      "startsAt": "Starts {{start}} · ends {{end}}"
+    },
     "opened": "Shift opened for {{name}}",
     "failed": "Failed to open shift. Please try again.",
     "validation": {
@@ -460,7 +496,10 @@
       "openingAria": "{{nozzle}} opening reading",
       "closingAria": "{{nozzle}} closing reading",
       "soldNoRate": "{{sold}} sold. Enter the rate above to see the amount.",
-      "closingBelowOpening": "Closing reading is below the opening reading."
+      "closingBelowOpening": "Closing reading is below the opening reading.",
+      "aboveMeterMax": "Closing reading is above the meter's maximum of {{max}}.",
+      "previousShift": "Shift before closed at {{reading}} on {{date}}.",
+      "nextShift": "Shift after opened at {{reading}} on {{date}}."
     },
     "credit": {
       "title": "Credit sales",
@@ -494,6 +533,7 @@
       "openingRequired": "Opening reading is required for nozzle #{{number}}.",
       "closingRequired": "Closing reading is required for nozzle #{{number}}.",
       "closingBelowOpening": "Closing reading cannot be less than opening for nozzle #{{number}}.",
+      "aboveMeterMax": "Closing reading for nozzle #{{number}} is above the meter's maximum of {{max}}.",
       "selectClient": "Select a credit client for every credit entry.",
       "amountPositive": "Amount must be greater than 0 for credit entry: \"{{name}}\"."
     }
@@ -615,6 +655,177 @@
   },
   "detail": {
     "nozzles": "Nozzles",
-    "time": "Time"
+    "time": "Time",
+    "investigationHistory": "Investigation notes",
+    "noteBy": "{{name}} · {{at}}",
+    "pricedInParts": "{{nozzle}}: {{parts}} (price changed during the shift)",
+    "rounding": "A difference of {{amount}} was within the rounding allowance and closed as rounding.",
+    "stockShortfall": "The tanks held less fuel than this shift sold. Record the missing delivery to set the stock right.",
+    "partlyRecovered": "{{amount}} recovered in cash; {{remaining}} still to deduct or waive.",
+    "recovered": "{{amount}} recovered in cash.",
+    "closedAt": "Closing readings entered at {{at}}."
+  },
+  "drops": {
+    "title": "Drop cash to safe",
+    "subtitle": "{{du}} · {{operator}}",
+    "help": "Count the cash you are putting in the safe. A manager counts it again and confirms it.",
+    "amount": "Cash going into the safe",
+    "save": "Record drop",
+    "saving": "Recording drop",
+    "recorded": "{{amount}} dropped. Waiting for a manager to confirm it.",
+    "recordFailed": "Could not record the drop. Please try again.",
+    "stillNeededAmount": "Amount dropped",
+    "listTitle": "Cash drops this shift",
+    "confirmedSoFar": "Confirmed so far",
+    "none": "No cash dropped yet.",
+    "loadFailed": "Could not load the cash drops.",
+    "waiting_one": "{{count}} drop waiting for a manager",
+    "waiting_other": "{{count}} drops waiting for a manager"
+  },
+  "amend": {
+    "action": "Amend shift",
+    "title": "Amend shift #{{id}}",
+    "subtitle": "{{operator}} · {{date}}. Correct the closing readings and collections; the shift is worked out again and the change is kept in its history.",
+    "closingReading": "Closing reading — nozzle #{{number}} ({{fuel}})",
+    "openingReading": "Opening reading {{reading}}",
+    "testLitres": "Test litres — nozzle #{{number}}",
+    "testLitresInvalid": "More test litres than the meter moved.",
+    "readingBelowOpening": "Below the opening reading, and not a meter rollover.",
+    "bagCash": "Cash in the bag",
+    "bagCashHelp": "Confirmed drops of {{amount}} are added to it.",
+    "figures": "Before and after",
+    "litresSold": "Litres sold",
+    "amountDue": "Amount due",
+    "totalCollected": "Total collected",
+    "difference": "Difference (collected − due)",
+    "withinRounding": "Within the pump's rounding tolerance: the shift closes balanced.",
+    "reason": "Why the shift is amended",
+    "reasonMissing": "Give a reason for the amendment.",
+    "enterNumber": "Enter a number, zero or more.",
+    "save": "Save amendment",
+    "failed": "Could not amend the shift. Try again."
+  },
+  "testLitres": {
+    "title": "Test litres returned to tank",
+    "show": "+ Test litres returned (optional)",
+    "hide": "Hide",
+    "explanation": "Fuel dispensed into the test measure and poured back into the tank. It is not charged and stays in stock.",
+    "fillAll": "Fill {{litres}} L on each nozzle",
+    "nozzleLabel": "{{label}} – test litres",
+    "returnedLabel": "Test litres returned",
+    "returnedAria": "Test litres returned for {{nozzle}}",
+    "soldHelp": "Sold {{sold}} L",
+    "aboveMeter": "Test litres must be between 0 and the {{litres}} L the meter moved.",
+    "noteLabel": "Why more than {{litres}} L of test fuel on a nozzle?",
+    "stillNeeded": {
+      "invalid": "Valid test litres",
+      "note": "Note on the test litres"
+    },
+    "errors": {
+      "aboveMeter": "Test litres for nozzle #{{number}} are more than its meter moved.",
+      "noteRequired": "Say why a nozzle returned more test litres than the pump allows."
+    },
+    "detail": {
+      "title": "Litres by nozzle",
+      "line": "Meter {{meter}} · Test returned {{test}} · Sold {{sold}}"
+    }
+  },
+  "blindCount": {
+    "title": "Count the cash",
+    "help": "Count the cash in the bag and the UPI, card and fleet card totals. The amount the shift should have taken is shown only after the count is saved.",
+    "lockedNote": "Once saved, the count cannot be changed; the shift closes with it.",
+    "confirmTitle": "Save the count?",
+    "save": "Save the count",
+    "saving": "Saving…",
+    "saveFailed": "Could not save the count. Please try again.",
+    "saved": "Count saved",
+    "countedTitle": "Counted blind",
+    "countedBy": "Counted by {{name}} at {{time}}",
+    "usedAtClose": "These figures were counted before the expected amount was shown, so they are used as they are."
+  },
+  "operations": {
+    "title": "Operators and breaks",
+    "open": "Operators",
+    "alsoOnShift": "Also: {{names}}",
+    "loadFailed": "Could not load who works this shift.",
+    "saving": "Saving…",
+    "meterReading": "Meter reading now",
+    "note": "Note (optional)",
+    "roles": {
+      "SHIFT_OPERATOR": "Shift operator",
+      "ADDITIONAL": "Added",
+      "RELIEF": "Relief"
+    },
+    "operators": {
+      "title": "On this shift",
+      "nozzles": "Nozzles {{nozzles}}",
+      "noNozzles": "No nozzle now",
+      "onBreak": "On break",
+      "remove": "Remove",
+      "addLabel": "Add an operator",
+      "choose": "Choose…",
+      "add": "Add",
+      "addFailed": "Could not add the operator.",
+      "removeFailed": "Could not remove the operator."
+    },
+    "swap": {
+      "title": "Move a nozzle",
+      "help": "Litres before the reading stay with the operator who had the nozzle; litres after it go to the new operator.",
+      "nozzle": "Nozzle",
+      "toOperator": "Move to",
+      "heldBy": "Now worked by {{name}}",
+      "save": "Move nozzle",
+      "failed": "Could not move the nozzle."
+    },
+    "relief": {
+      "title": "Break",
+      "running": "{{relieved}} is on a break; {{reliever}} is covering.",
+      "relieved": "Operator going on break",
+      "reliever": "Relief operator",
+      "readings": "Meter readings now",
+      "cashOver": "Cash handed to the relief operator (optional)",
+      "cashBack": "Cash handed back (optional)",
+      "start": "Start break",
+      "end": "End break",
+      "startFailed": "Could not start the break.",
+      "endFailed": "Could not end the break."
+    },
+    "timeline": {
+      "title": "Timeline",
+      "reading": "#{{number}} at {{reading}}",
+      "cash": "Cash {{amount}}",
+      "events": {
+        "SHIFT_OPENED": "Shift opened for {{name}}",
+        "OPERATOR_JOINED": "{{name}} joined the shift",
+        "OPERATOR_LEFT": "{{name}} left the shift",
+        "NOZZLE_SWAPPED": "Nozzle moved from {{name}} to {{other}}",
+        "RELIEF_STARTED": "{{name}} went on a break; {{other}} took over",
+        "RELIEF_ENDED": "{{name}} came back from the break; {{other}} handed back",
+        "BLIND_COUNTED": "Collections counted blind by {{name}}",
+        "SHIFT_CLOSED": "Shift closed"
+      }
+    },
+    "shares": {
+      "title": "By operator",
+      "operator": "Operator",
+      "litres": "Litres",
+      "due": "Due",
+      "collected": "Handed in",
+      "difference": "Difference",
+      "combined": "Combined",
+      "notSplit": "The collections were not split by operator at close."
+    },
+    "split": {
+      "title": "Collections by operator",
+      "add": "Split by operator",
+      "remove": "Don't split",
+      "help": "Optional. Cash includes any cash drops. Each column must add up to the shift's own figure.",
+      "splitTotal": "{{label}} total"
+    }
+  },
+  "largeLitres": {
+    "title": "Litres look too high",
+    "confirm": "Readings are right, save anyway",
+    "confirming": "Saving…"
   }
 }

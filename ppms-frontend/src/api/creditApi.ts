@@ -7,7 +7,9 @@ export interface CreditClient {
   name: string
   phone: string
   notes: string | null
+  /** With unlimited false, 0 means the client may not take credit. Ignored when unlimited. */
   creditLimit: number
+  unlimited: boolean
   outstandingBalance: number
   /** Unpaid interest portion of the outstanding balance (interest-first allocation). Subset of outstandingBalance. */
   outstandingInterest: number
@@ -24,11 +26,25 @@ export interface CreditClient {
   parentClientName: string | null
   /** True if this root account has sub-accounts under it. */
   isParent: boolean
+  /** What a main account has paid ahead of its bills; new bills use it up first. */
+  advance?: number
+  /** Security deposit held; not part of the outstanding balance until an owner applies it. */
+  depositHeld?: number
+  closedAt?: string | null
+  closeReason?: string | null
+  mergedIntoClientId?: number | null
+  /** First day of a bad-debt write-off (YYYY-MM-DD); null when never written off. */
+  writtenOffOn?: string | null
 }
 
 export interface CreditTransaction {
-  /** SALE is fuel on credit; COUNTER_SALE is a shop product sold on credit. */
-  type: 'SALE' | 'COUNTER_SALE' | 'PAYMENT' | 'INTEREST'
+  /**
+   * SALE is fuel on credit; COUNTER_SALE is a shop product sold on credit. PAYMENT_REVERSAL takes a reversed payment
+   * back onto the account on the day it was reversed; BOUNCE_CHARGE is the charge added with that reversal;
+   * OPENING_BALANCE is what was owed at go-live.
+   */
+  type: 'SALE' | 'COUNTER_SALE' | 'PAYMENT' | 'INTEREST' | 'PAYMENT_REVERSAL' | 'BOUNCE_CHARGE' | 'OPENING_BALANCE'
+    | 'CREDIT_NOTE' | 'WRITE_OFF' | 'DEPOSIT_APPLIED' | 'ADVANCE_REFUND'
   referenceId: number
   reference: string | null
   /** Set when the server wrote the reference (COUNTER_SALE and INTEREST rows, a payment by unknown staff), for translated screens. */
@@ -41,19 +57,28 @@ export interface CreditTransaction {
   occurredAt: string
   /** IST date (YYYY-MM-DD) the row belongs to; for a payment, the date the client paid. */
   businessDate: string
-  /** ACTIVE / VOIDED for sales; APPROVED / PENDING_APPROVAL / REJECTED for payments. */
+  /** ACTIVE / VOIDED for sales; APPROVED / PENDING_APPROVAL / REJECTED / REVERSED for payments. */
   status: string
   /** False for voided sales and non-approved payments; they leave the running balance unchanged. */
   countedInBalance: boolean
   /** Account the row belongs to; set by the full-ledger endpoint. */
   clientId?: number
   clientName?: string
+  /** For a REVERSED payment its reversal's id; for a PAYMENT_REVERSAL or BOUNCE_CHARGE row the reversed payment's id. */
+  linkedReferenceId?: number | null
+  /** For a CREDIT_NOTE naming a debit, that debit's type. */
+  linkedReferenceType?: string | null
+  /** The open dispute on this debit; null when it is not disputed. */
+  openDisputeId?: number | null
 }
 
 export interface UpdateInterestSettingsRequest {
   monthlyInterestRate: number
   interestGraceDays: number
 }
+
+/** KEEP_PERIOD_CHARGED: the waived days are not charged again; RECALCULATE: the next run may charge them again. */
+export type InterestWaiverKind = 'KEEP_PERIOD_CHARGED' | 'RECALCULATE'
 
 export interface ApplyInterestResponse {
   applied: boolean
@@ -71,28 +96,80 @@ export interface CreditPayment {
   clientId: number
   amount: number
   paymentMode: string
+  referenceNo: string | null
+  chequeBank: string | null
+  chequeDate: string | null
   notes: string | null
   paidAt: string
   recordedById: number
   recordedByUserName: string
-  paymentApprovalStatus: 'APPROVED' | 'PENDING_APPROVAL' | 'REJECTED'
+  paymentApprovalStatus: 'APPROVED' | 'PENDING_APPROVAL' | 'REJECTED' | 'REVERSED'
   createdAt: string
 }
 
+export type CreditPaymentMode = 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER'
+
 export interface RecordPaymentRequest {
   amount: number
-  paymentMode: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'OTHER'
+  paymentMode: CreditPaymentMode
   paidAt: string  // YYYY-MM-DD
+  /** UTR, transaction ID or cheque number; required for UPI, BANK_TRANSFER and CHEQUE. */
+  referenceNo?: string
+  chequeBank?: string
+  /** A cheque dated after today waits for approval until this date. */
+  chequeDate?: string
+  /** Sent after the user has seen the possible-duplicate warning for this reference. */
+  confirmDuplicate?: boolean
+  /** The user agreed to keep what is paid above the balance as an advance. */
+  recordAsAdvance?: boolean
   notes?: string
+}
+
+export interface ReversePaymentRequest {
+  reason: string
+  bounceCharge?: number
+}
+
+export interface PaymentReversal {
+  id: number
+  paymentId: number
+  clientId: number
+  amount: number
+  bounceCharge: number | null
+  reversalDate: string
+  reason: string
+  reversedByUserId: number
+  createdAt: string
 }
 
 export interface UpdateCreditLimitRequest {
   creditLimit: number
+  unlimited: boolean
+  reason: string
+}
+
+export interface CreditLimitChange {
+  id: number
+  oldLimit: number
+  newLimit: number
+  oldUnlimited: boolean
+  newUnlimited: boolean
+  reason: string
+  changedByName: string
+  changedAt: string
+}
+
+/** The pump's credit limit rules: what new clients get, how high a manager may go, and when an account is near its limit. */
+export interface CreditLimitSettings {
+  defaultCreditLimit: number
+  managerLimitCap: number
+  nearLimitPercent: number
 }
 
 // ── Credit extensions ─────────────────────────────────────────────────────────
 
-export type CreditExtensionType = 'AMOUNT_EXTENSION' | 'BILLING_CYCLE_EXTENSION' | 'OVERDUE_BLOCK_WAIVER'
+/** CREDIT_HOLD_OVERRIDE lifts the credit hold of a long-overdue client, and the overdue block with it. */
+export type CreditExtensionType = 'AMOUNT_EXTENSION' | 'BILLING_CYCLE_EXTENSION' | 'OVERDUE_BLOCK_WAIVER' | 'CREDIT_HOLD_OVERRIDE'
 
 export interface CreditExtension {
   id: number
@@ -145,6 +222,8 @@ export interface CreditInvoice {
   cancelReason: string | null
   cancelledAt: string | null
   createdAt: string
+  /** One invoice for a parent and its sub-accounts. */
+  coversSubAccounts?: boolean
 }
 
 export interface InvoicePeriod {
@@ -159,7 +238,8 @@ export interface GenerateAllInvoicesResult {
   failedClientIds: number[]
 }
 
-export type CreditStanding = 'OK' | 'OVERDUE' | 'OVER_LIMIT' | 'INACTIVE'
+/** ON_HOLD: overdue for at least the pump's credit hold days; only a credit hold override lifts it. */
+export type CreditStanding = 'OK' | 'NEAR_LIMIT' | 'OVERDUE' | 'ON_HOLD' | 'OVER_LIMIT' | 'INACTIVE'
 
 /** One standalone or parent account; a parent's figures cover its sub-accounts. */
 export interface CreditAgingRow {
@@ -168,8 +248,11 @@ export interface CreditAgingRow {
   phone: string | null
   subAccountCount: number
   billingCycle: 'WEEKLY' | 'MONTHLY'
-  /** 0 = no limit. */
+  /** Ignored when unlimited; 0 otherwise means no credit allowed. */
   creditLimit: number
+  unlimited: boolean
+  /** At or above the pump's near-limit share of the limit, whatever the status. */
+  nearLimit: boolean
   outstanding: number
   upTo30Days: number
   days31To60: number
@@ -204,6 +287,9 @@ export interface InvoiceRunPreview {
   gstDetailsComplete: boolean
 }
 
+const withIdempotencyKey = (idempotencyKey?: string) =>
+  idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined
+
 export const creditApi = {
   // Returns all clients with outstanding balances
   getLedgerSummary: (pumpId: number) =>
@@ -223,16 +309,31 @@ export const creditApi = {
   getPendingPayments: (pumpId: number) =>
     client.get<CreditPayment[]>(`/pumps/${pumpId}/credit-ledger/payments/pending`).then(r => r.data),
 
-  approvePayment: (pumpId: number, paymentId: number, status: 'APPROVED' | 'REJECTED', reason?: string) =>
-    client.patch<CreditPayment>(`/pumps/${pumpId}/credit-ledger/payments/${paymentId}/approve`, { status, reason }).then(r => r.data),
+  approvePayment: (pumpId: number, paymentId: number, status: 'APPROVED' | 'REJECTED', reason?: string, idempotencyKey?: string) =>
+    client.patch<CreditPayment>(`/pumps/${pumpId}/credit-ledger/payments/${paymentId}/approve`, { status, reason },
+      withIdempotencyKey(idempotencyKey)).then(r => r.data),
 
   // Records a payment against a client's balance
-  recordPayment: (pumpId: number, clientId: number, req: RecordPaymentRequest) =>
-    client.post<CreditPayment>(`/pumps/${pumpId}/credit-ledger/${clientId}/payments`, req).then(r => r.data),
+  recordPayment: (pumpId: number, clientId: number, req: RecordPaymentRequest, idempotencyKey?: string) =>
+    client.post<CreditPayment>(`/pumps/${pumpId}/credit-ledger/${clientId}/payments`, req, withIdempotencyKey(idempotencyKey))
+      .then(r => r.data),
 
-  // Updates the credit limit for a client (0 = unlimited)
+  // Takes an approved payment back off the account today, with an optional bounce charge (Owner/Admin only)
+  reversePayment: (pumpId: number, paymentId: number, req: ReversePaymentRequest, idempotencyKey?: string) =>
+    client.post<PaymentReversal>(`/pumps/${pumpId}/credit-ledger/payments/${paymentId}/reverse`, req,
+      withIdempotencyKey(idempotencyKey)).then(r => r.data),
+
   updateCreditLimit: (pumpId: number, clientId: number, req: UpdateCreditLimitRequest) =>
     client.patch<CreditClient>(`/pumps/${pumpId}/credit-ledger/clients/${clientId}/credit-limit`, req).then(r => r.data),
+
+  getCreditLimitChanges: (pumpId: number, clientId: number) =>
+    client.get<CreditLimitChange[]>(`/pumps/${pumpId}/credit-ledger/clients/${clientId}/credit-limit-changes`).then(r => r.data),
+
+  getCreditLimitSettings: (pumpId: number) =>
+    client.get<CreditLimitSettings>(`/pumps/${pumpId}/credit-limit-settings`).then(r => r.data),
+
+  updateCreditLimitSettings: (pumpId: number, settings: CreditLimitSettings) =>
+    client.put<CreditLimitSettings>(`/pumps/${pumpId}/credit-limit-settings`, settings).then(r => r.data),
 
   // Updates monthly interest rate and grace days for a client
   updateInterestSettings: (pumpId: number, clientId: number, req: UpdateInterestSettingsRequest) =>
@@ -252,8 +353,8 @@ export const creditApi = {
     }>(`/pumps/${pumpId}/credit-ledger/interest/apply-all`).then(r => r.data),
 
   // Waives an interest charge with a reason; the row stays on the ledger but is no longer owed (Owner/Admin only)
-  waiveInterestCharge: (pumpId: number, clientId: number, chargeId: number, reason: string) =>
-    client.patch(`/pumps/${pumpId}/credit-ledger/${clientId}/interest/${chargeId}/waive`, { reason }),
+  waiveInterestCharge: (pumpId: number, clientId: number, chargeId: number, reason: string, kind: InterestWaiverKind) =>
+    client.patch(`/pumps/${pumpId}/credit-ledger/${clientId}/interest/${chargeId}/waive`, { reason, kind }),
 
   // Total interest ever recovered for a client (parent = includes all sub-accounts)
   getTotalInterestRecovered: (pumpId: number, clientId: number): Promise<number> =>
@@ -288,8 +389,8 @@ export const creditApi = {
   getDefaultInvoicePeriod: (pumpId: number, clientId: number) =>
     client.get<InvoicePeriod>(`/pumps/${pumpId}/credit-invoices/default-period`, { params: { clientId } }).then(r => r.data),
 
-  generateInvoice: (pumpId: number, clientId: number, period: InvoicePeriod) =>
-    client.post<CreditInvoice>(`/pumps/${pumpId}/credit-invoices`, { clientId, ...period }).then(r => r.data),
+  generateInvoice: (pumpId: number, clientId: number, period: InvoicePeriod, coverSubAccounts?: boolean) =>
+    client.post<CreditInvoice>(`/pumps/${pumpId}/credit-invoices`, { clientId, ...period, coverSubAccounts }).then(r => r.data),
 
   previewInvoicesForAllClients: (pumpId: number, period: InvoicePeriod) =>
     client.get<InvoiceRunPreview>(`/pumps/${pumpId}/credit-invoices/generate-all/preview`, { params: period }).then(r => r.data),

@@ -1,6 +1,9 @@
 import type { CloseShiftRequest, CreditEntryInput, FuelReading } from '../../../types/shift'
+import { vehicleRequestFields } from '../../credit/vehicles/vehicleEntry'
+import type { CashDenominations } from '../../../api/cashApi'
 import i18n from '../../../i18n'
 import { emptyNum } from '../components/creditRow'
+import { parseTestLitres } from '../../../utils/testLitres'
 import type { CreditRow } from '../components/creditRow'
 
 /** Parses a numeric string, returns null if the result is NaN, Infinity, or negative. */
@@ -16,15 +19,22 @@ interface CloseFormValues {
   readingsBelowStart: boolean
   creditRows: CreditRow[]
   cash: string
+  /** Only when the bag was counted note by note. */
+  cashDenominations?: CashDenominations
   upi: string
   card: string
   fleetCard: string
   creditTotal: number
   discrepancyReason: string
+  testLitres?: Record<number, string>
+  testLitresNote?: string
 }
 
 export function buildCloseShiftRequest(values: CloseFormValues): { request: CloseShiftRequest } | { error: string } {
-  const { fuelReadings, endReadings, readingsBelowStart, creditRows, cash, upi, card, fleetCard, creditTotal, discrepancyReason } = values
+  const {
+    fuelReadings, endReadings, readingsBelowStart, creditRows, cash, cashDenominations, upi, card, fleetCard, creditTotal, discrepancyReason,
+    testLitres = {}, testLitresNote = '',
+  } = values
 
   if (readingsBelowStart) {
     return { error: i18n.t('shifts:close.validation.readingBelowStart') }
@@ -62,15 +72,22 @@ export function buildCloseShiftRequest(values: CloseFormValues): { request: Clos
     amount:      emptyNum(r.amount),
     fuelType:    r.fuelType || undefined,
     description: r.description.trim() || undefined,
+    ...vehicleRequestFields(r.vehicle),
   }))
 
   return {
     request: {
-      fuelReadings: fuelReadings.map((r) => ({
-        nozzleId:   r.nozzleId,
-        endReading: Number(endReadings[r.nozzleId]),
-      })),
+      fuelReadings: fuelReadings.map((r) => {
+        const test = parseTestLitres(testLitres[r.nozzleId])
+        return {
+          nozzleId:   r.nozzleId,
+          endReading: Number(endReadings[r.nozzleId]),
+          ...(test > 0 && { testLitres: test }),
+        }
+      }),
+      ...(testLitresNote.trim() && { testLitresNote: testLitresNote.trim() }),
       cashCollected:      emptyNum(cash),
+      ...(cashDenominations && { cashDenominations }),
       upiCollected:       emptyNum(upi),
       cardCollected:      emptyNum(card),
       fleetCardCollected: emptyNum(fleetCard),

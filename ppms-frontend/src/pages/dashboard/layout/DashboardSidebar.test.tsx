@@ -34,18 +34,14 @@ describe('DashboardSidebar as a phone drawer', () => {
     usePumpStore.setState({ selectedPumpId: 4, suspendedPumpId: null })
   })
 
-  it('labels every link with text and marks the open state', () => {
+  it('labels every link with text, marks the open state and moves focus into the drawer', () => {
     renderSidebar(true)
     const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(nav).toContainElement(document.activeElement as HTMLElement)
     expect(nav).toHaveClass('ui-dashboard-sidebar--open')
     expect(screen.getByRole('link', { name: 'Shifts' })).toBeInTheDocument()
     expect(screen.getByText('Menu')).toBeInTheDocument()
     expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument()
-  })
-
-  it('moves focus into the drawer when it opens', () => {
-    renderSidebar(true)
-    expect(screen.getByRole('navigation', { name: 'Main' })).toContainElement(document.activeElement as HTMLElement)
   })
 
   it('closes after choosing a page, on Escape and from the close button', async () => {
@@ -84,7 +80,7 @@ describe('DashboardSidebar groups', () => {
     expect(groupNames()).toEqual(['Operations', 'Money', 'Reports', 'Admin'])
     const money = document.getElementById(screen.getByRole('button', { name: 'Money' }).getAttribute('aria-controls')!)!
     expect(within(money).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Credit', 'Settlements', 'Expenses', 'Approvals', 'Payroll'])
+      .toEqual(['Day Close', 'Month Close', 'Credit', 'Settlements', 'Suppliers', 'Bank Reconciliation', 'Expenses', 'Approvals', 'Payroll'])
   })
 
   it('leaves out the pages and groups a role cannot open', () => {

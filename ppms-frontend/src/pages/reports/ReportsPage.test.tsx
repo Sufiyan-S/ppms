@@ -11,7 +11,7 @@ import ReportsPage from './ReportsPage'
 import { presetRange } from '../../utils/datePresets'
 
 vi.mock('../../api/reportApi', () => ({
-  reportApi: { getProfitLoss: vi.fn(), getExpensesReport: vi.fn().mockResolvedValue([]), getShiftsReport: vi.fn().mockResolvedValue([]) },
+  reportApi: { getProfitLoss: vi.fn(), getExpensesReport: vi.fn().mockResolvedValue([]), getShiftsReport: vi.fn().mockResolvedValue({ shifts: [], autoClosedShiftCount: 0 }) },
 
 }))
 vi.mock('../../api/pumpApi', () => ({ pumpApi: { getMyPumps: vi.fn().mockResolvedValue([]) } }))
@@ -19,9 +19,11 @@ vi.mock('../../api/pumpApi', () => ({ pumpApi: { getMyPumps: vi.fn().mockResolve
 const PUMP_ID = 6
 
 const reportWithOneLotAtTwoPrices: ProfitLossReport = {
-  pumpId: PUMP_ID, from: '2026-01-01', to: '2026-01-31', totalShifts: 2,
+  pumpId: PUMP_ID, from: '2026-01-01', to: '2026-01-31', totalShifts: 2, autoClosedShiftCount: 1,
   totalRevenue: 3000, totalCogs: 2700, grossProfit: 300,
-  totalCashRevenue: 3000, totalUpiRevenue: 0, totalCardRevenue: 0, totalCreditRevenue: 0,
+  productRevenue: 0, productCost: 0, productGrossProfit: 0, dipNetAmount: 0,
+  totalCashRevenue: 3000, totalUpiRevenue: 0, totalCardRevenue: 0, totalFleetCardRevenue: 0, totalCreditRevenue: 0, totalCollected: 3000,
+  approvedExpenses: 0, bankCharges: 0, payrollPaid: 0, chargebacks: 0, netOperatingProfit: 300,
   byFuelType: [{
     fuelType: 'PETROL', revenue: 3000, cogs: 2700, grossProfit: 300, grossMarginPerLitre: 10,
     lotCostLines: [
@@ -49,12 +51,26 @@ describe('ReportsPage', () => {
     vi.mocked(reportApi.getProfitLoss).mockResolvedValue(reportWithOneLotAtTwoPrices)
   })
 
-  it('opens the tab and date range named in the address, as after a refresh', async () => {
+  it('opens the tab and range from the address with the filter bar, auto-closed note, fuel links and every lot cost line', async () => {
     renderReportsAt('/dashboard/reports?tab=pl&from=2026-01-01&to=2026-01-31')
 
     await waitFor(() => expect(reportApi.getProfitLoss).toHaveBeenCalledWith(PUMP_ID, '2026-01-01', '2026-01-31'))
     expect(screen.getByRole('link', { name: 'Profit & Loss' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('From')).toHaveValue('2026-01-01')
+
+    expect(await screen.findByRole('region', { name: 'Report totals' })).toBeInTheDocument()
+    const filters = screen.getByRole('group', { name: 'Report filters' })
+    expect(within(filters).getByRole('button', { name: 'Last month' })).toBeInTheDocument()
+    expect(within(filters).getByLabelText('From')).toHaveValue('2026-01-01')
+    expect(within(filters).getByLabelText('To')).toHaveValue('2026-01-31')
+    expect(within(filters).getByRole('button', { name: 'Generate' })).toBeInTheDocument()
+
+    expect(await screen.findByText('1 auto-closed shift in this range is left out until its closing readings are entered.'))
+      .toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /View Petrol shifts from/ }))
+      .toHaveAttribute('href', '/dashboard/shifts?history=all&from=2026-01-01&to=2026-01-31&fuel=PETROL')
+    expect(await screen.findByText('₹90.00')).toBeInTheDocument()
+    expect(screen.getByText('₹91.00')).toBeInTheDocument()
   })
 
   it('shows the report types as tabs under the page title', async () => {
@@ -65,17 +81,6 @@ describe('ReportsPage', () => {
     expect(within(tabs).getByRole('link', { name: 'Expenses' })).toHaveAttribute('aria-current', 'page')
     expect(within(tabs).getByRole('link', { name: 'Profit & Loss' })).not.toHaveAttribute('aria-current')
     await waitFor(() => expect(reportApi.getExpensesReport).toHaveBeenCalled())
-  })
-
-  it('keeps the presets, dates and report actions in one filter bar', async () => {
-    renderReportsAt('/dashboard/reports?tab=pl&from=2026-01-01&to=2026-01-31')
-
-    expect(await screen.findByRole('region', { name: 'Report totals' })).toBeInTheDocument()
-    const filters = screen.getByRole('group', { name: 'Report filters' })
-    expect(within(filters).getByRole('button', { name: 'Last month' })).toBeInTheDocument()
-    expect(within(filters).getByLabelText('From')).toHaveValue('2026-01-01')
-    expect(within(filters).getByLabelText('To')).toHaveValue('2026-01-31')
-    expect(within(filters).getByRole('button', { name: 'Generate' })).toBeInTheDocument()
   })
 
   it('writes the generated range into the address and keeps it when switching tab', async () => {
@@ -89,26 +94,10 @@ describe('ReportsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Generate' }))
     expect(router.state.location.search).toBe('?tab=pl&from=2026-01-05&to=2026-01-31')
 
-    await user.click(screen.getByRole('link', { name: 'Shifts' }))
-    expect(router.state.location.search).toBe('?tab=shifts&from=2026-01-05&to=2026-01-31')
-  })
-
-  it('keeps the chosen dates when switching to another tab', async () => {
-    const user = userEvent.setup()
-    const router = renderReportsAt('/dashboard/reports?tab=pl')
-
-    const from = await screen.findByLabelText('From')
-    await user.clear(from)
-    await user.type(from, '2026-02-01')
-    const to = screen.getByLabelText('To')
-    await user.clear(to)
-    await user.type(to, '2026-02-10')
-    await user.click(screen.getByRole('button', { name: 'Generate' }))
     await user.click(screen.getByRole('link', { name: 'Expenses' }))
-
-    await waitFor(() => expect(reportApi.getExpensesReport).toHaveBeenCalledWith(PUMP_ID, '2026-02-01', '2026-02-10'))
-    expect(screen.getByLabelText('From')).toHaveValue('2026-02-01')
-    expect(router.state.location.search).toBe('?tab=expenses&from=2026-02-01&to=2026-02-10')
+    expect(router.state.location.search).toBe('?tab=expenses&from=2026-01-05&to=2026-01-31')
+    await waitFor(() => expect(reportApi.getExpensesReport).toHaveBeenCalledWith(PUMP_ID, '2026-01-05', '2026-01-31'))
+    expect(screen.getByLabelText('From')).toHaveValue('2026-01-05')
   })
 
   it('applies a quick range to the address straight away', async () => {
@@ -132,13 +121,6 @@ describe('ReportsPage', () => {
     expect(reportApi.getProfitLoss).toHaveBeenCalledWith(PUMP_ID, '2025-12-01', '2025-12-31')
   })
 
-  it('links each fuel to its shifts over the report range', async () => {
-    renderReportsAt('/dashboard/reports?tab=pl&from=2026-01-01&to=2026-01-31')
-
-    expect(await screen.findByRole('link', { name: /View Petrol shifts from/ }))
-      .toHaveAttribute('href', '/dashboard/shifts?history=all&from=2026-01-01&to=2026-01-31&fuel=PETROL')
-  })
-
   it('suggests last month instead of empty totals when the default range has no shifts', async () => {
     const user = userEvent.setup()
     vi.mocked(reportApi.getProfitLoss).mockResolvedValue({ ...reportWithOneLotAtTwoPrices, totalShifts: 0, byFuelType: [], byDay: [] })
@@ -147,12 +129,5 @@ describe('ReportsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Show last month' }))
 
     expect(router.state.location.search).toContain(`from=${presetRange('lastMonth').from}`)
-  })
-
-  it('lists every lot cost line, even when one lot was drawn at two prices', async () => {
-    renderReportsAt('/dashboard/reports?tab=pl&from=2026-01-01&to=2026-01-31')
-
-    expect(await screen.findByText('₹90.00')).toBeInTheDocument()
-    expect(screen.getByText('₹91.00')).toBeInTheDocument()
   })
 })

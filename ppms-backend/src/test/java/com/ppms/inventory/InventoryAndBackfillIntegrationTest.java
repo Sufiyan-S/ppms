@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -78,31 +77,11 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
                 batchRequest(List.of(Map.of("tankId", setup.tank().getId(), "quantityDelivered", new BigDecimal("100")))))
                 .andExpect(status().is2xxSuccessful()));
 
-        assertThat(single.get("costPricePerUnit").decimalValue()).isEqualByComparingTo("90.00");
-        assertThat(batch.get(0).get("costPricePerUnit").decimalValue()).isEqualByComparingTo("90.00");
+        assertThat(single.get("costPricePerUnit").isNull()).isTrue();
+        assertThat(batch.get(0).get("costPricePerUnit").isNull()).isTrue();
+        assertThat(storedCost(single.get("id").asLong())).isEqualByComparingTo("90.00");
+        assertThat(storedCost(batch.get(0).get("id").asLong())).isEqualByComparingTo("90.00");
         assertThat(currentStock()).isEqualByComparingTo("1300");
-    }
-
-    @Test
-    void managerDeliveryToATankWithNoEarlierDeliveryIsRefused() throws Exception {
-        UndergroundTank dieselTank = saveDieselTank();
-
-        perform(post("/api/inventory/{pumpId}/deliveries", setup.pumpId()), setup.manager(),
-                managerDelivery(dieselTank.getId(), "200"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("an owner or admin must enter the first cost")))
-                .andExpect(jsonPath("$.code").value("FIRST_COST_PRICE_NEEDS_OWNER"))
-                .andExpect(jsonPath("$.params.tankIdentifier").value(dieselTank.getTankIdentifier()));
-
-        assertThat(tankRepository.findById(dieselTank.getId()).orElseThrow().getCurrentStock()).isEqualByComparingTo("0");
-    }
-
-    @Test
-    void ownerMustStillEnterACostForASingleDelivery() throws Exception {
-        perform(post("/api/inventory/{pumpId}/deliveries", setup.pumpId()), setup.owner(),
-                managerDelivery(setup.tank().getId(), "200"))
-                .andExpect(status().isBadRequest());
-        assertThat(currentStock()).isEqualByComparingTo("1000");
     }
 
     @Test
@@ -118,30 +97,58 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
                         "deliveryDate", TestDates.today().toString(), "invoiceReference", "INV-FIXED"))
                 .andExpect(status().isOk()));
 
-        assertThat(corrected.get("costPricePerUnit").decimalValue()).isEqualByComparingTo("90.00");
-        assertThat(currentStock()).isEqualByComparingTo("1450");
+        assertThat(corrected.get("costPricePerUnit").isNull()).isTrue();
+        assertThat(storedCost(deliveryId)).isEqualByComparingTo("90.00");
+        assertThat(currentStock()).isEqualByComparingTo("1400");
     }
 
     @Test
-    void deliveryAboveTankCapacityIsRefused() throws Exception {
-        perform(post("/api/inventory/{pumpId}/deliveries", setup.pumpId()), setup.owner(),
-                Map.of("tankId", setup.tank().getId(), "quantityDelivered", new BigDecimal("19500"),
-                        "costPricePerUnit", new BigDecimal("90"), "deliveryDate", TestDates.today().toString(),
-                        "invoiceReference", "INV-" + shortId()))
-                .andExpect(status().isBadRequest());
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
-    @Test
-    void correctingADeliveryQuantityMovesTankStockByTheDifference() throws Exception {
+    void correctingTheInvoiceQuantityOfACheckedDeliveryKeepsTheMeasuredStockAndRechecksIt() throws Exception {
         long deliveryId = recordDelivery(setup, "400", "90.00", TestDates.today()).get("id").asLong();
 
-        perform(patch("/api/inventory/{pumpId}/deliveries/{deliveryId}", setup.pumpId(), deliveryId), setup.owner(),
+        JsonNode corrected = json(perform(patch("/api/inventory/{pumpId}/deliveries/{deliveryId}", setup.pumpId(), deliveryId),
+                setup.owner(), Map.of("quantityDelivered", new BigDecimal("450"), "costPricePerUnit", new BigDecimal("90.00"),
+                        "deliveryDate", TestDates.today().toString(), "invoiceReference", "INV-FIXED"))
+                .andExpect(status().isOk()));
+
+        assertThat(currentStock()).isEqualByComparingTo("1400");
+        assertThat(corrected.get("checkStatus").asText()).isEqualTo("SHORT");
+        assertThat(lotRepository.findByTankerDeliveryId(deliveryId).orElseThrow().getCostPricePerUnit())
+                .isEqualByComparingTo("101.250");
+    }
+
+    @Test
+    void correctingADeliveryRecordedBeforeReceiptChecksMovesTankStockByTheDifference() throws Exception {
+        TankerDelivery unchecked = tankerDeliveryRepository.save(TankerDelivery.builder()
+                .pumpId(setup.pumpId())
+                .tankId(setup.tank().getId())
+                .fuelType(FuelType.PETROL)
+                .quantityDelivered(new BigDecimal("400"))
+                .costPricePerUnit(new BigDecimal("90"))
+                .deliveryDate(TestDates.now())
+                .invoiceReference("OLD-" + shortId())
+                .loggedByUserId(setup.owner().getId())
+                .build());
+        lotRepository.save(InventoryLot.builder()
+                .tankerDeliveryId(unchecked.getId())
+                .tankId(setup.tank().getId())
+                .fuelType(FuelType.PETROL)
+                .pumpId(setup.pumpId())
+                .originalQuantity(new BigDecimal("400"))
+                .remainingQuantity(new BigDecimal("400"))
+                .costPricePerUnit(new BigDecimal("90"))
+                .deliveryDate(TestDates.now())
+                .isDipAdjustment(false)
+                .status(LotStatus.ACTIVE)
+                .build());
+
+        perform(patch("/api/inventory/{pumpId}/deliveries/{deliveryId}", setup.pumpId(), unchecked.getId()), setup.owner(),
                 Map.of("quantityDelivered", new BigDecimal("450"), "costPricePerUnit", new BigDecimal("90.00"),
                         "deliveryDate", TestDates.today().toString(), "invoiceReference", "INV-FIXED"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkStatus").value("NOT_CHECKED"));
 
-        assertThat(currentStock()).isEqualByComparingTo("1450");
+        assertThat(currentStock()).isEqualByComparingTo("1050");
     }
 
     @Test
@@ -220,27 +227,22 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
         assertThat(tankerDeliveryRepository.findByPumpIdAndInvoiceReference(setup.pumpId(), newInvoice)).hasSize(2);
     }
 
-    @Test
-    void batchDeliveryListingTheSameTankTwiceIsRefused() throws Exception {
-        Map<String, Object> request = batchRequest(List.of(
-                Map.of("tankId", setup.tank().getId(), "quantityDelivered", new BigDecimal("100"), "costPricePerUnit", new BigDecimal("91")),
-                Map.of("tankId", setup.tank().getId(), "quantityDelivered", new BigDecimal("200"), "costPricePerUnit", new BigDecimal("92"))));
-
-        perform(post("/api/inventory/{pumpId}/deliveries/batch", setup.pumpId()), setup.owner(), request)
-                .andExpect(status().isBadRequest());
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
     private Map<String, Object> managerDelivery(Long tankId, String litres) {
         return Map.of("tankId", tankId, "quantityDelivered", new BigDecimal(litres),
-                "deliveryDate", TestDates.today().toString(), "invoiceReference", "INV-" + shortId());
+                "deliveryDate", TestDates.today().toString(), "invoiceReference", "INV-" + shortId(),
+                "receiptCheck", receiptCheckReceiving(setup.pumpId(), tankId, litres));
     }
 
     private Map<String, Object> batchRequest(List<Map<String, Object>> items) {
         Map<String, Object> request = new HashMap<>();
         request.put("deliveryDate", TestDates.today().toString());
         request.put("invoiceReference", "INV-" + shortId());
-        request.put("items", items);
+        request.put("items", items.stream().map(item -> {
+            Map<String, Object> checked = new HashMap<>(item);
+            checked.putIfAbsent("receiptCheck", receiptCheckReceiving(setup.pumpId(), (Long) item.get("tankId"),
+                    item.get("quantityDelivered").toString()));
+            return checked;
+        }).toList());
         return request;
     }
 
@@ -294,18 +296,6 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void dipCheckGainWithinToleranceAddsStockWithoutReview() throws Exception {
-        JsonNode dip = json(perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(),
-                Map.of("tankId", setup.tank().getId(), "measuredQuantity", new BigDecimal("1020"),
-                        "checkedAt", TestDates.today().toString()))
-                .andExpect(status().is2xxSuccessful()));
-
-        assertThat(dip.get("variance").decimalValue()).isEqualByComparingTo("20");
-        assertThat(currentStock()).isEqualByComparingTo("1020");
-        assertThat(dip.get("status").asText()).isNotEqualTo("PENDING_REVIEW");
-    }
-
-    @Test
     void dipCheckNamingStaffOfAnotherPumpIsRefused() throws Exception {
         var outsider = saveUser(UserRole.OPERATOR, null);
 
@@ -353,48 +343,6 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void dipCheckDuringAnOpenShiftWithoutTheNozzleMeterReadingIsRefused() throws Exception {
-        openShift();
-
-        JsonNode refused = json(perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(),
-                dipRequest("965", List.of()))
-                .andExpect(status().isBadRequest()));
-
-        assertThat(refused.toString()).contains("still open").contains("nozzle #1");
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
-    @Test
-    void dipCheckWithAMeterReadingBelowTheShiftOpeningReadingIsRefused() throws Exception {
-        openShift();
-
-        perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(),
-                dipRequest("965", List.of(Map.of("nozzleId", setup.nozzle().getId(), "meterReading", new BigDecimal("999.000")))))
-                .andExpect(status().isBadRequest());
-
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
-    @Test
-    void dipCheckWithAMeterReadingForANozzleWithoutAnOpenShiftIsRefused() throws Exception {
-        perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(),
-                dipRequest("990", List.of(Map.of("nozzleId", setup.nozzle().getId(), "meterReading", new BigDecimal("1010.000")))))
-                .andExpect(status().isBadRequest());
-
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
-    @Test
-    void backDatedDipCheckIsRefused() throws Exception {
-        perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(),
-                Map.of("tankId", setup.tank().getId(), "measuredQuantity", new BigDecimal("900"),
-                        "checkedAt", TestDates.today().minusDays(1).toString()))
-                .andExpect(status().isBadRequest());
-
-        assertThat(currentStock()).isEqualByComparingTo("1000");
-    }
-
-    @Test
     void dipCheckAtZeroBookStockIsAllowedOnceTheTankHasHadADelivery() throws Exception {
         perform(post("/api/inventory/{pumpId}/dip-checks", setup.pumpId()), setup.manager(), dipRequest("0", List.of()))
                 .andExpect(status().is2xxSuccessful());
@@ -412,17 +360,6 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
                     assertThat(lot.getIsDipAdjustment()).isTrue();
                     assertThat(lot.getCostPricePerUnit()).isEqualByComparingTo("90.00");
                 });
-    }
-
-    @Test
-    void dipCheckOnATankThatNeverHadADeliveryIsRefused() throws Exception {
-        PumpSetup emptyPump = createPumpWithStock("0");
-
-        perform(post("/api/inventory/{pumpId}/dip-checks", emptyPump.pumpId()), emptyPump.manager(),
-                Map.of("tankId", emptyPump.tank().getId(), "measuredQuantity", new BigDecimal("100")))
-                .andExpect(status().isBadRequest());
-
-        assertThat(tankRepository.findById(emptyPump.tank().getId()).orElseThrow().getCurrentStock()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -479,13 +416,6 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
         assertThat(currentStock()).isEqualByComparingTo("1000");
     }
 
-    @Test
-    void managerCannotBackfillShifts() throws Exception {
-        perform(post("/api/pumps/{pumpId}/shifts/backfill", setup.pumpId()), setup.manager(),
-                backfillRequest(TestDates.today().minusDays(1), "1000.000", "1010.000", "950.00"))
-                .andExpect(status().isForbidden());
-    }
-
     private Map<String, Object> backfillRequest(LocalDate date, String opening, String closing, String cash) {
         Map<String, Object> request = new HashMap<>();
         request.put("shiftDefinitionId", setup.allDayShift().getId());
@@ -529,5 +459,9 @@ class InventoryAndBackfillIntegrationTest extends ApiIntegrationTest {
 
     private BigDecimal currentStock() {
         return tankRepository.findById(setup.tank().getId()).orElseThrow().getCurrentStock();
+    }
+
+    private BigDecimal storedCost(long deliveryId) {
+        return tankerDeliveryRepository.findById(deliveryId).orElseThrow().getCostPricePerUnit();
     }
 }

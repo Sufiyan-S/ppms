@@ -36,10 +36,11 @@ export function stockBarFillPercent(product: AncillaryProduct): number {
   return scale > 0 ? (stock / scale) * 100 : 0
 }
 
-/** What the units on hand cost to buy, batch by batch; null when the buy price is unknown. */
+/** What the units on hand cost to buy, batch by batch; null when the buy price is unknown or hidden. */
 export function stockValue(product: AncillaryProduct): number | null {
   if (product.activeFifoLots.length > 0) {
-    return product.activeFifoLots.reduce((sum, lot) => sum + lot.remainingQuantity * lot.costPricePerUnit, 0)
+    if (product.activeFifoLots.some(lot => lot.costPricePerUnit == null)) return null
+    return product.activeFifoLots.reduce((sum, lot) => sum + lot.remainingQuantity * (lot.costPricePerUnit ?? 0), 0)
   }
   return product.fifoCostPricePerUnit == null ? null : product.currentStockUnits * product.fifoCostPricePerUnit
 }

@@ -3,7 +3,8 @@
     "summary": {
       "amount": "+₹{{amount}} credit headroom",
       "billingCycle": "Billing cycle overdue block deferred",
-      "overdueWaiver": "Overdue block waived"
+      "overdueWaiver": "Overdue block waived",
+      "holdOverride": "Credit hold lifted"
     },
     "expires": "expires {{date}}",
     "revoke": "Revoke"
@@ -21,7 +22,8 @@
       "all": "All",
       "overdue": "Overdue",
       "overLimit": "Over limit",
-      "pendingApproval": "Pending approval"
+      "pendingApproval": "Pending approval",
+      "nearLimit": "Near limit"
     },
     "columns": {
       "name": "Client",
@@ -72,7 +74,8 @@
       "over90Days": "Over 90 days"
     },
     "overdueDays_one": "{{count}} day overdue",
-    "overdueDays_other": "{{count}} days overdue"
+    "overdueDays_other": "{{count}} days overdue",
+    "unlimited": "no limit"
   },
   "portalPin": {
     "removed": "Portal PIN removed for {{name}}",
@@ -85,12 +88,22 @@
     "removeFor": "Remove portal PIN for {{name}}",
     "saved": "Portal PIN saved for {{name}}",
     "saveFailed": "Failed to save portal PIN",
-    "invalid": "PIN must be 4 to 6 digits",
+    "invalid": "PIN must be exactly 6 digits",
     "changeTitle": "Change portal PIN",
     "save": "Save PIN",
     "label": "Portal PIN",
-    "help": "4 to 6 digits. The client enters this PIN with their phone number to check their balance. It cannot be viewed later, so share it with the client now.",
-    "show": "Show PIN"
+    "help": "6 digits that are hard to guess. The client enters this PIN with their phone number to check their balance. It cannot be viewed later, so share it with the client now.",
+    "show": "Show PIN",
+    "strength": {
+      "good": "Good PIN.",
+      "length": "Use exactly 6 digits.",
+      "repeated": "Don't repeat one digit, like 111111.",
+      "sequential": "Don't use a run of digits, like 123456 or 654321.",
+      "common": "This PIN is too common. Choose another."
+    },
+    "weak": "Weak PIN",
+    "weakHint": "This PIN is short or easy to guess. Set a new 6-digit PIN.",
+    "weakNote": "The current PIN is short or easy to guess. Set a new 6-digit PIN and share it with the client."
   },
   "summaryCards": {
     "outstanding": "Outstanding",
@@ -107,7 +120,9 @@
     "ratePerMonth": "{{rate}}%/mo",
     "graceDays": "{{days}}d grace",
     "clickToSet": "Click to set",
-    "transactions": "Transactions"
+    "transactions": "Transactions",
+    "advance": "Advance {{amount}}",
+    "depositHeld": "Deposit held {{amount}}"
   },
   "statement": {
     "whatsappMessage": "Namaste {{clientName}}, your credit statement for {{fromDate}} to {{toDate}} is ready. Outstanding balance today: {{outstanding}}. Please contact us to settle or to get the printed statement.",
@@ -138,9 +153,20 @@
     "title": "Waive interest",
     "keep": "Keep charge",
     "waiving": "Waiving…",
-    "explanation": "The charge stays on the ledger marked as waived and is no longer owed. The waiver is recorded in the audit log. If this is the latest charge, the next interest run can charge its period again.",
+    "explanation": "The charge stays on the ledger marked as waived and is no longer owed. The waiver is recorded in the audit log.",
     "charge": "Interest charge",
-    "owedAfter": "Still owed on this charge"
+    "owedAfter": "Still owed on this charge",
+    "kindLegend": "After waiving",
+    "kinds": {
+      "KEEP_PERIOD_CHARGED": {
+        "label": "Waive (don't charge again)",
+        "hint": "The next interest run skips these days, so the client is not charged for them again."
+      },
+      "RECALCULATE": {
+        "label": "Waive and recalculate",
+        "hint": "If this is the latest charge, the next interest run charges these days again from the balance on record, for example after a wrong rate or a missed payment."
+      }
+    }
   },
   "cancelInvoice": {
     "cancelled": "Invoice {{number}} cancelled",
@@ -158,14 +184,28 @@
     "title": "Set credit limit",
     "save": "Save limit",
     "label": "Credit limit",
-    "help": "Enter 0 for no limit.",
+    "help": "0 means the client cannot take credit until a limit is set.",
     "figuresLabel": "Effect of the new limit",
     "outstanding": "Outstanding now",
     "currentLimit": "Current limit",
     "newLimit": "New limit",
     "leftAfter": "Credit left",
     "overLimitBy": "Over the new limit by",
-    "noLimit": "No limit"
+    "noLimit": "No limit",
+    "unlimited": "No limit (unlimited credit)",
+    "unlimitedOwnerOnly": "Only an Owner or Admin can give unlimited credit.",
+    "managerCap": "You can set up to {{cap}}. A higher limit needs an Owner or Admin.",
+    "aboveCap": "Managers can set a limit up to {{cap}}. Ask an Owner or Admin for a higher limit.",
+    "reasonRequired": "Say why the limit is changing.",
+    "reasonPlaceholder": "e.g. Pays on time, monthly fleet volume grew",
+    "history": {
+      "title": "Limit changes",
+      "loading": "Loading limit changes…",
+      "failed": "Could not load the limit changes.",
+      "empty": "The limit has not been changed yet.",
+      "change": "{{from}} → {{to}}",
+      "by": "{{name}} · {{when}}"
+    }
   },
   "interestSettings": {
     "failed": "Failed to update interest settings",
@@ -177,7 +217,7 @@
     "rateLabel": "Monthly interest rate",
     "graceLabel": "Grace period",
     "graceHelp": "Interest starts this many days after the first credit sale. Default is 1.",
-    "rateHelp": "Enter 0 to turn interest off.",
+    "rateHelp": "Each day is charged the monthly rate ÷ 30, whatever the month's length. Enter 0 to turn interest off.",
     "daysUnit": "days",
     "figuresLabel": "Example on today's balance",
     "outstanding": "Outstanding now",
@@ -250,7 +290,8 @@
     "typeHelp": {
       "AMOUNT_EXTENSION": "Raises the credit limit by an extra amount until the expiry date.",
       "BILLING_CYCLE_EXTENSION": "Holds off the overdue block until the expiry date.",
-      "OVERDUE_BLOCK_WAIVER": "Lets the client take credit once more despite overdue bills."
+      "OVERDUE_BLOCK_WAIVER": "Lets the client take credit once more despite overdue bills.",
+      "CREDIT_HOLD_OVERRIDE": "Lifts the credit hold of a long-overdue client, and the overdue block with it, until the expiry date."
     },
     "extraAmount": "Extra amount",
     "limitUntil": "Limit until {{date}}",
@@ -271,7 +312,16 @@
     "overpaidBy": "More than owed by",
     "thisPayment": "This payment",
     "figuresLabel": "After this payment",
-    "notesHelp": "For example, the bank or UPI reference."
+    "notesHelp": "For example, the bank or UPI reference.",
+    "reference": "Reference (UTR / transaction ID)",
+    "referenceHelp": "Needed for UPI and bank transfer payments.",
+    "chequeNumber": "Cheque number",
+    "chequeBank": "Bank",
+    "chequeDate": "Cheque date",
+    "chequeDateHelp": "A cheque dated after today waits for approval until that date.",
+    "duplicateTitle": "Possible duplicate",
+    "recordAnyway": "Record anyway",
+    "keepAsAdvance": "Keep the extra {{amount}} as an advance for future bills"
   },
   "ledger": {
     "history": "Ledger History",
@@ -307,7 +357,13 @@
     "move": "Move",
     "waiveLabel": "Waive this interest charge",
     "waive": "Waive",
-    "filtersLabel": "Ledger filters"
+    "filtersLabel": "Ledger filters",
+    "reverse": "Reverse",
+    "reverseLabel": "Reverse this payment",
+    "creditNote": "Credit note",
+    "dispute": "Dispute",
+    "resolveDispute": "Resolve dispute",
+    "disputed": "Disputed"
   },
   "clientForm": {
     "updateFailed": "Failed to update client",
@@ -317,7 +373,9 @@
     "notesPlaceholder": "e.g. Fleet manager, lorry owner",
     "billingAddress": "Billing address",
     "gstinHelp": "Leave blank if the client is not GST registered.",
-    "billingAddressHelp": "Printed on invoices."
+    "billingAddressHelp": "Printed on invoices.",
+    "ownerOnlyField": "Only an Owner or Admin can change this.",
+    "phoneChangeClearsPin": "Changing the phone turns off the client's balance page until a new PIN is set."
   },
   "invoices": {
     "loadFailed": "Could not load invoices. Please try again.",
@@ -335,7 +393,13 @@
     "startAfterEnd": "The period start must be on or before its end.",
     "generateHeading": "Generate invoice",
     "generateHelp": "Bills every credit sale in the period that is not already on an invoice. Interest is not included.",
-    "generateButton": "Generate invoice"
+    "generateButton": "Generate invoice",
+    "groupInvoice": {
+      "label": "Invoice for",
+      "pumpDefault": "The pump's usual choice",
+      "wholeGroup": "This account and its sub-accounts on one invoice",
+      "thisAccount": "This account only"
+    }
   },
   "page": {
     "titleLedger": "Credit Ledger",
@@ -345,7 +409,9 @@
     "tabs": {
       "clients": "Clients",
       "ledger": "Ledger",
-      "aging": "Aging table"
+      "aging": "Aging table",
+      "collections": "Collections",
+      "statements": "Statements"
     },
     "views": "Credit views",
     "accountCount_one": "{{count}} account",
@@ -411,7 +477,10 @@
     "recordsLabel": "Client records",
     "tabs": {
       "ledger": "Ledger",
-      "invoices": "Invoices"
+      "invoices": "Invoices",
+      "followUp": "Follow-up",
+      "statements": "Statements",
+      "vehicles": "Vehicles"
     },
     "ownTransactions": "own transactions",
     "noOwnTransactions": "No own transactions yet.",
@@ -449,5 +518,215 @@
     "sgst": "SGST",
     "igst": "IGST",
     "grandTotal": "Grand total"
+  },
+  "vehicles": {
+    "title": "Approved vehicles",
+    "add": "Add vehicle",
+    "addTitle": "Add a vehicle",
+    "editTitle": "Edit {{registration}}",
+    "edit": "Edit",
+    "editAria": "Edit vehicle {{registration}}",
+    "deactivate": "Deactivate",
+    "deactivateAria": "Deactivate vehicle {{registration}}",
+    "reactivate": "Reactivate",
+    "reactivateAria": "Reactivate vehicle {{registration}}",
+    "save": "Save vehicle",
+    "saving": "Saving…",
+    "saved": "Vehicle {{registration}} saved",
+    "deactivated": "Vehicle {{registration}} deactivated",
+    "reactivated": "Vehicle {{registration}} reactivated",
+    "saveFailed": "Could not save the vehicle.",
+    "loadFailed": "Could not load the vehicles.",
+    "empty": "No vehicles listed for this account yet.",
+    "inactive": "Inactive",
+    "owner": "Belongs to {{name}}",
+    "anyFuel": "Any fuel",
+    "usedThisMonth": "This month: {{litres}} · {{amount}}",
+    "noLimit": "No monthly limit",
+    "litreLimit": "{{left}} left of {{limit}}",
+    "amountLimit": "{{left}} left of {{limit}}",
+    "driver": "Driver: {{name}}",
+    "fields": {
+      "registration": "Registration number",
+      "registrationHelp": "Spaces and dashes are removed, e.g. MH 12 AB 1234 becomes MH12AB1234.",
+      "registrationPlaceholder": "MH12AB1234",
+      "allowedFuels": "Fuels it may take",
+      "allowedFuelsHelp": "Tick none to allow every fuel.",
+      "litreLimit": "Monthly litre limit",
+      "amountLimit": "Monthly amount limit (₹)",
+      "driverName": "Usual driver",
+      "driverPhone": "Driver phone"
+    },
+    "check": {
+      "label": "Vehicle check",
+      "hint": "Applies to credit for this account and its sub-accounts, at the shift, at shift close and at the counter.",
+      "onParent": "The vehicle check is set on the parent account {{name}}: {{mode}}.",
+      "saved": "Vehicle check set to {{mode}}",
+      "saveFailed": "Could not change the vehicle check.",
+      "modes": {
+        "OFF": "Off",
+        "WARN": "Warn",
+        "BLOCK": "Block"
+      },
+      "descriptions": {
+        "OFF": "Any vehicle may take credit, as before.",
+        "WARN": "Credit outside the rules is allowed but flagged, and managers are told once a day.",
+        "BLOCK": "Only listed vehicles, with their fuels and monthly limits, may take credit."
+      }
+    }
+  },
+  "vehicleEntry": {
+    "vehicle": "Vehicle",
+    "pickPlaceholder": "Pick a listed vehicle",
+    "typePlaceholder": "Pick or type the registration",
+    "summary": "{{fuels}}",
+    "summaryWithLimit": "{{fuels}} · Left this month: {{left}}",
+    "driverName": "Driver who filled",
+    "driverPhone": "Driver phone",
+    "blockNoVehicles": "This client takes credit only for listed vehicles, and none is listed. A manager can add one on the client's Vehicles tab.",
+    "blockPick": "Pick one of the client's listed vehicles.",
+    "unknownFlagged": "This vehicle is not on the client's list. The entry will be flagged as Unknown vehicle and the managers told.",
+    "fuelRefused": "{{registration}} may not take {{fuel}}, so the entry will be refused.",
+    "fuelFlagged": "{{registration}} may not take {{fuel}}. The entry will be flagged.",
+    "limitRefused": "This is more than the {{left}} left for {{registration}} this month, so the entry will be refused.",
+    "limitFlagged": "This is more than the {{left}} left for {{registration}} this month. The entry will be flagged.",
+    "flags": {
+      "UNKNOWN_VEHICLE": "Unknown vehicle",
+      "FUEL_NOT_ALLOWED": "Fuel not allowed",
+      "OVER_MONTHLY_LIMIT": "Over monthly limit"
+    }
+  },
+  "reversePayment": {
+    "title": "Reverse payment",
+    "explanation": "The payment stays on the ledger marked Reversed, and a reversal dated today puts its amount back on the account. Interest and overdue days are worked out again as if it had not been paid.",
+    "payment": "Payment",
+    "reason": "Reason",
+    "reasonPlaceholder": "For example, cheque bounced",
+    "bounceCharge": "Bounce or bank charge",
+    "bounceChargeHelp": "Added to the account as a separate charge. Leave empty if there is none.",
+    "invalidCharge": "Enter an amount above ₹0 with at most 2 decimals, or leave empty.",
+    "keep": "Keep payment",
+    "confirm": "Reverse payment",
+    "reversing": "Reversing…",
+    "reversed": "Payment reversed",
+    "failed": "Could not reverse the payment.",
+    "addedBack": "Added back to the account",
+    "reasonRequired": "A reason is required to reverse a payment"
+  },
+  "limitSettings": {
+    "title": "Credit limits",
+    "hint": "The limit new clients start with, how high a manager may set one, and when an account shows as near its limit.",
+    "defaultLimit": "Limit for new clients",
+    "defaultLimitHelp": "₹0 means a new client can take no credit until a limit is set.",
+    "managerCap": "Highest limit a manager can set",
+    "managerCapHelp": "Higher limits and unlimited credit need an Owner or Admin.",
+    "nearLimitPercent": "Near limit at",
+    "nearLimitPercentHelp": "Share of the limit used at which an account is shown as near its limit.",
+    "amountInvalid": "Enter 0 or a positive number.",
+    "percentInvalid": "Enter a number from {{min}} to {{max}}.",
+    "save": "Save credit limits",
+    "saved": "Credit limit settings saved",
+    "saveFailed": "Could not save the credit limit settings",
+    "loadFailed": "Could not load the credit limit settings"
+  },
+  "desk": {
+    "menuLabel": "More account actions",
+    "failed": "That didn't work. Please try again.",
+    "invalidAmount": "Enter an amount above ₹0 in rupees and paise.",
+    "reasonRequired": "Give a reason.",
+    "available": "Available:",
+    "amount": "Amount",
+    "amountOptional": "Amount (leave empty for everything owed)",
+    "returnedQuantity": "Litres or units returned",
+    "paymentMode": "Paid by",
+    "reference": "Reference",
+    "date": "Date received",
+    "reason": "Reason",
+    "reopened": "Account reopened",
+    "closedNote": "This account is closed: {{reason}}",
+    "mergedNote": "This client was merged into another client. Its history is kept here.",
+    "writtenOffNote": "Written off as a bad debt on {{date}}: no interest, reminders or new credit.",
+    "creditNote": {
+      "title": "Credit note",
+      "hint": "Lower the balance for a return or a wrong bill",
+      "help": "A credit note naming a sale clears that sale first; otherwise it clears the oldest bills. Interest is recalculated from today. A sale on an issued GST invoice also gets a GST credit note.",
+      "confirm": "Issue credit note",
+      "done": "Credit note issued"
+    },
+    "refundAdvance": {
+      "title": "Refund advance",
+      "hint": "Pay back money paid ahead",
+      "help": "Pays back part of what the client paid ahead of its bills. A cash refund leaves the safe.",
+      "confirm": "Refund",
+      "done": "Advance refunded"
+    },
+    "receiveDeposit": {
+      "title": "Security deposit received",
+      "hint": "Hold a deposit apart from the balance",
+      "help": "The deposit is held apart and never used on its own. Cash goes into the safe.",
+      "confirm": "Record deposit",
+      "done": "Deposit recorded"
+    },
+    "applyDeposit": {
+      "title": "Apply deposit to dues",
+      "hint": "Pay part of the balance from the deposit",
+      "help": "Lowers the balance by part of the deposit held, today.",
+      "confirm": "Apply deposit",
+      "done": "Deposit applied to the dues"
+    },
+    "refundDeposit": {
+      "title": "Refund deposit",
+      "hint": "Give the deposit back",
+      "help": "Gives back part or all of the deposit held. A cash refund leaves the safe.",
+      "confirm": "Refund deposit",
+      "done": "Deposit refunded"
+    },
+    "writeOff": {
+      "title": "Write off bad debt",
+      "hint": "Owner only: stop chasing what cannot be recovered",
+      "help": "Writes off the amount as a bad debt. From today the account gets no interest, reminders or new credit, and the amount shows in the P&L.",
+      "confirm": "Write off",
+      "done": "Bad debt written off"
+    },
+    "closeAccount": {
+      "title": "Close account",
+      "hint": "Owner only: needs nothing owed, no advance or deposit",
+      "help": "Closes the account and its sub-accounts. Their history is kept, and an owner can reopen it later.",
+      "confirm": "Close account",
+      "done": "Account closed"
+    },
+    "reopen": {
+      "title": "Reopen account",
+      "hint": "Owner only: allow credit again"
+    },
+    "merge": {
+      "title": "Merge into another client",
+      "hint": "Owner only: for a duplicate client",
+      "help": "Moves every sale, payment, charge, note, promise, reminder, vehicle and deposit of {{name}} to the client you pick, then closes {{name}} as merged. Issued invoices keep their buyer details.",
+      "target": "Merge into",
+      "confirm": "Merge",
+      "done": "Clients merged",
+      "noTargets": "No other open client at the same level to merge into."
+    },
+    "dispute": {
+      "raiseTitle": "Dispute this debit",
+      "resolveTitle": "Resolve dispute",
+      "raise": "Mark disputed",
+      "resolve": "Resolve",
+      "raiseHelp": "While disputed, this debit is not chased, not counted as overdue and bears no interest.",
+      "resolveHelp": "Accepted puts the debit back with its interest. Credited issues a credit note for it.",
+      "resolution": "Resolution",
+      "ACCEPTED": "Accepted: the debit stands",
+      "CREDITED": "Credited: issue a credit note",
+      "creditAmount": "Amount to credit",
+      "creditAmountHelp": "Leave empty to credit all of the disputed amount.",
+      "note": "Note",
+      "done": "Dispute saved"
+    }
+  },
+  "gstCreditNotes": {
+    "title": "GST credit notes",
+    "against": "Against {{invoice}} · {{date}}",
+    "printLabel": "View or print credit note {{number}}"
   }
 }

@@ -22,18 +22,26 @@ export function roundToMillilitres(units: number): number {
   return roundHalfUp(units, 3)
 }
 
-/** Fraction of the meter's maximum above which a lower closing reading counts as a rollover. */
+/** A lower reading is a rollover only from this fraction of the meter's maximum or above ... */
 const ROLLOVER_START_FRACTION = 0.99
+/** ... to a reading below this fraction of it. */
+const ROLLOVER_END_FRACTION = 0.01
+/** The maximum is the last value the meter shows, so wrapping from it to 0.000 dispenses one 0.001 meter unit. */
+const ONE_METER_UNIT = 0.001
+
+/** Mirrors the backend: a meter wraps to zero only from the top of its range to just above zero. */
+export function canRollOver(startReading: number, endReading: number, maxMeterValue: number): boolean {
+  return startReading >= maxMeterValue * ROLLOVER_START_FRACTION && endReading < maxMeterValue * ROLLOVER_END_FRACTION
+}
 
 /**
- * Units sold on a nozzle, mirroring the backend: a closing reading below the opening one is a
- * meter rollover only when the opening reading was near the meter maximum. Returns null when the
- * closing reading is below the opening one and that is not a rollover.
+ * Units sold on a nozzle, mirroring the backend. Returns null when the closing reading is below the opening one and
+ * that is not a rollover.
  */
 export function unitsSold(startReading: number, endReading: number, maxMeterValue: number | null): number | null {
   if (endReading >= startReading) return roundToMillilitres(endReading - startReading)
-  if (maxMeterValue != null && startReading >= maxMeterValue * ROLLOVER_START_FRACTION) {
-    return roundToMillilitres(maxMeterValue - startReading + endReading)
+  if (maxMeterValue != null && canRollOver(startReading, endReading, maxMeterValue)) {
+    return roundToMillilitres(maxMeterValue - startReading + endReading + ONE_METER_UNIT)
   }
   return null
 }

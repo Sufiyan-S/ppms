@@ -44,6 +44,7 @@ final class BalanceSheetFuelLineBuilder {
                     .closingStock(litres(stock.closingByFuel(), fuelType))
                     .deliveredLitres(litres(deliveries.litresByFuel(), fuelType))
                     .deliveredCost(money(deliveries.costByFuel(), fuelType))
+                    .deliveryShortageLitres(litres(deliveries.shortageLitresByFuel(), fuelType))
                     .soldLitres(litres(fuelSales.litresByFuel(), fuelType))
                     // Current price at generation, for display only; revenue uses each reading's price snapshot.
                     .sellingPrice(currentPriceByFuel.getOrDefault(fuelType, BigDecimal.ZERO))

@@ -24,6 +24,11 @@ export function localDateInputValue(offsetDays = 0): string {
   return addDays(istDateString(), offsetDays)
 }
 
+/** An instant at HH:mm IST on a YYYY-MM-DD date, as the server reads it. */
+export function istDateTime(isoDate: string, time: string): string {
+  return `${isoDate}T${time}:00+05:30`
+}
+
 /** Monday (YYYY-MM-DD) of the week that contains the given YYYY-MM-DD date. */
 export function mondayOf(isoDate: string): string {
   const weekday = new Date(`${isoDate}T00:00:00Z`).getUTCDay()

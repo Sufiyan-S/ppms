@@ -4,15 +4,20 @@ import type { FuelPrice } from '../../../api/pumpApi'
 import { LoadingButton } from '../../../components/LoadingButton'
 import { formatIstDate } from '../../../utils/date'
 
-interface Props {
-  currentPrices: FuelPrice[]
+interface ConfirmSamePrices {
   isConfirming: boolean
   disabled: boolean
-  onConfirmSamePrices: () => void
+  onConfirm: () => void
 }
 
-/** Shown when no price was set today, with a one-tap way to keep yesterday's prices. */
-export function StalePricesAlert({ currentPrices, isConfirming, disabled, onConfirmSamePrices }: Props) {
+interface Props {
+  currentPrices: FuelPrice[]
+  /** Left out for a role that may not set prices: the alert then asks them to tell the owner. */
+  confirmSamePrices?: ConfirmSamePrices
+}
+
+/** Shown when no price was set today, with a one-tap way to keep yesterday's prices for a role that may set them. */
+export function StalePricesAlert({ currentPrices, confirmSamePrices }: Props) {
   const { t } = useTranslation('setup')
   const lastUpdatedOn = currentPrices.reduce((latest, p) =>
     p.effectiveFrom > latest ? p.effectiveFrom : latest, currentPrices[0].effectiveFrom)
@@ -26,16 +31,18 @@ export function StalePricesAlert({ currentPrices, isConfirming, disabled, onConf
           <p className="text-xs mt-0.5">
             {t('prices.lastUpdatedOn')}{' '}
             <span className="font-medium">{formatIstDate(lastUpdatedOn)}</span>
-            {t('prices.staleHint')}
+            {confirmSamePrices ? t('prices.staleHint') : t('prices.staleAskOwner')}
           </p>
         </div>
       </div>
-      <LoadingButton type="button" onClick={onConfirmSamePrices}
-        isLoading={isConfirming} loadingLabel={t('prices.confirming')}
-        disabled={disabled}
-        className="ui-btn-secondary ui-btn-compact shrink-0 gap-1.5">
-        <Check size={14} strokeWidth={2.5} aria-hidden="true" />{t('prices.samePrices')}
-      </LoadingButton>
+      {confirmSamePrices && (
+        <LoadingButton type="button" onClick={confirmSamePrices.onConfirm}
+          isLoading={confirmSamePrices.isConfirming} loadingLabel={t('prices.confirming')}
+          disabled={confirmSamePrices.disabled}
+          className="ui-btn-secondary ui-btn-compact shrink-0 gap-1.5">
+          <Check size={14} strokeWidth={2.5} aria-hidden="true" />{t('prices.samePrices')}
+        </LoadingButton>
+      )}
     </div>
   )
 }

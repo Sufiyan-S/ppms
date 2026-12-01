@@ -12,13 +12,14 @@ import { pageLoaders } from './routes/pageLoaders'
 import { CHANGE_PASSWORD_PATH } from './permissions/permissions'
 import { useLanguageFollowsUser } from './i18n/useLanguageFollowsUser'
 
-const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
-const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
-const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
-const ChangePasswordRequiredPage = lazy(() => import('./pages/auth/ChangePasswordRequiredPage'))
+const LoginPage = lazy(pageLoaders.login)
+const ForgotPasswordPage = lazy(pageLoaders.forgotPassword)
+const ResetPasswordPage = lazy(pageLoaders.resetPassword)
+const ChangePasswordRequiredPage = lazy(pageLoaders.changePassword)
 const DashboardPage = lazy(pageLoaders.dashboard)
 const OverviewPage = lazy(pageLoaders.overview)
 const ApprovalsPage = lazy(pageLoaders.approvals)
+const DayClosePage = lazy(pageLoaders.dayClose)
 const ShiftsPage = lazy(pageLoaders.shifts)
 const MyShiftPage = lazy(pageLoaders.myShift)
 const ShiftPlanningPage = lazy(pageLoaders.shiftPlanning)
@@ -33,11 +34,15 @@ const DocumentsPage = lazy(pageLoaders.documents)
 const CashDrawerPage = lazy(pageLoaders.cash)
 const CalibrationPage = lazy(pageLoaders.calibration)
 const AuditLogPage = lazy(pageLoaders.audit)
+const RadarPage = lazy(pageLoaders.radar)
 const PayrollPage = lazy(pageLoaders.payroll)
 const AncillaryProductsPage = lazy(pageLoaders.ancillary)
 const PaymentSettlementsPage = lazy(pageLoaders.settlements)
+const SuppliersPage = lazy(pageLoaders.suppliers)
+const BankReconciliationPage = lazy(pageLoaders.bankReconciliation)
+const MonthClosePage = lazy(pageLoaders.monthClose)
 const NotificationsPage = lazy(pageLoaders.notifications)
-const CreditBalancePortalPage = lazy(() => import('./pages/portal/CreditBalancePortalPage'))
+const CreditBalancePortalPage = lazy(pageLoaders.creditBalancePortal)
 
 function PageFallback() {
   const { t } = useTranslation()
@@ -103,6 +108,14 @@ export default function App() {
               element={withPageSuspense(
                 <ProtectedRoute page="approvals">
                   <ApprovalsPage />
+                </ProtectedRoute>
+              )}
+            />
+            <Route
+              path="day-close"
+              element={withPageSuspense(
+                <ProtectedRoute page="dayClose">
+                  <DayClosePage />
                 </ProtectedRoute>
               )}
             />
@@ -203,6 +216,14 @@ export default function App() {
               )}
             />
             <Route
+              path="radar"
+              element={withPageSuspense(
+                <ProtectedRoute page="radar">
+                  <RadarPage />
+                </ProtectedRoute>
+              )}
+            />
+            <Route
               path="audit"
               element={withPageSuspense(
                 <ProtectedRoute page="auditLog">
@@ -215,6 +236,30 @@ export default function App() {
               element={withPageSuspense(
                 <ProtectedRoute page="settlements">
                   <PaymentSettlementsPage />
+                </ProtectedRoute>
+              )}
+            />
+            <Route
+              path="suppliers"
+              element={withPageSuspense(
+                <ProtectedRoute page="suppliers">
+                  <SuppliersPage />
+                </ProtectedRoute>
+              )}
+            />
+            <Route
+              path="bank-reconciliation"
+              element={withPageSuspense(
+                <ProtectedRoute page="bankReconciliation">
+                  <BankReconciliationPage />
+                </ProtectedRoute>
+              )}
+            />
+            <Route
+              path="month-close"
+              element={withPageSuspense(
+                <ProtectedRoute page="monthClose">
+                  <MonthClosePage />
                 </ProtectedRoute>
               )}
             />

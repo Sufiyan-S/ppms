@@ -5,7 +5,6 @@ import { Plus } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { usePumpStore } from '../../store/usePumpStore'
 import { canPerformAction } from '../../permissions/permissions'
-import { userApi } from '../../api/userApi'
 import { payrollApi } from '../../api/payrollApi'
 import type { PayrollStatus } from '../../api/payrollApi'
 import { Page } from '../../components/layout/Page'
@@ -22,12 +21,6 @@ export default function PayrollPage() {
   const canGenerate = canPerformAction('payroll:generate', user?.role)
   const generateAction = useUrlParam('action')
   const showGenerate = generateAction.value === 'generate-payroll' && canGenerate && pumpId !== null
-
-  const { data: staff = [] } = useQuery({
-    queryKey: ['staff', pumpId],
-    queryFn:  () => userApi.getStaff(pumpId!),
-    enabled:  !!pumpId,
-  })
 
   const { data: records = [], isLoading, error: recordsError } = useQuery({
     queryKey: ['payroll', pumpId],
@@ -62,7 +55,6 @@ export default function PayrollPage() {
 
           <PayrollRecords
             pumpId={pumpId}
-            staff={staff}
             records={records}
             isLoading={isLoading}
             openGroup={openGroup}
@@ -72,7 +64,7 @@ export default function PayrollPage() {
       )}
 
       {showGenerate && (
-        <GeneratePayrollDialog pumpId={pumpId} staff={staff} onGenerated={() => setOpenGroup('DRAFT')} onClose={generateAction.remove} />
+        <GeneratePayrollDialog pumpId={pumpId} onGenerated={() => setOpenGroup('DRAFT')} onClose={generateAction.remove} />
       )}
     </Page>
   )

@@ -1,5 +1,6 @@
 package com.ppms.shift;
 
+import com.ppms.cash.CashDenominations;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -68,8 +69,13 @@ public class Shift {
     @Column(name = "actual_start_time", nullable = false)
     private OffsetDateTime actualStartTime;
 
+    /** Capped at the scheduled end for a late close, so DAY balance-sheet windows stay aligned with the definition. */
     @Column(name = "actual_end_time")
     private OffsetDateTime actualEndTime;
+
+    /** When the closing readings were really entered; null for shifts closed before it was recorded. */
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
 
     // ── Payment breakdown (reported by operator at close) ──────────────────
 
@@ -91,6 +97,39 @@ public class Shift {
 
     @Column(name = "credit_total")
     private BigDecimal creditTotal;
+
+    /** Confirmed cash drops of this shift at close; already part of cashCollected. Null for shifts closed before drops existed. */
+    @Column(name = "cash_dropped")
+    private BigDecimal cashDropped;
+
+    /** The bag count by note at close; null when only a total was typed. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "cash_denominations", columnDefinition = "jsonb")
+    private CashDenominations cashDenominations;
+
+    // ── Blind count: collections counted and locked before the expected amount is shown ──
+
+    @Column(name = "blind_cash_counted")
+    private BigDecimal blindCashCounted;
+
+    @Column(name = "blind_upi_counted")
+    private BigDecimal blindUpiCounted;
+
+    @Column(name = "blind_card_counted")
+    private BigDecimal blindCardCounted;
+
+    @Column(name = "blind_fleet_card_counted")
+    private BigDecimal blindFleetCardCounted;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "blind_cash_denominations", columnDefinition = "jsonb")
+    private CashDenominations blindCashDenominations;
+
+    @Column(name = "blind_counted_at")
+    private OffsetDateTime blindCountedAt;
+
+    @Column(name = "blind_counted_by_user_id")
+    private Long blindCountedByUserId;
 
     // ── Totals computed at close ───────────────────────────────────────────
 
@@ -134,12 +173,23 @@ public class Shift {
     private OffsetDateTime investigationStartedAt;
 
     /**
-     * Amount physically returned as cash when a SHORT discrepancy is resolved via CASH_RECOVERY.
-     * Always equals discrepancyAmount for that resolution. Null for all other cases.
-     * Used by the balance sheet to show inbound cash on the day the recovery was made.
+     * Cash the operator returned for a SHORT discrepancy, at most the discrepancy; any rest is resolved another way.
+     * The balance sheet shows it as inbound cash on the day it was recovered.
      */
     @Column(name = "cash_recovery_amount")
     private BigDecimal cashRecoveryAmount;
+
+    @Column(name = "cash_recovered_at")
+    private OffsetDateTime cashRecoveredAt;
+
+    /** Collected minus due when the difference was within the pump's rounding tolerance and the shift balanced. */
+    @Column(name = "rounding_adjustment")
+    private BigDecimal roundingAdjustment;
+
+    /** True when the tanks' book stock could not cover what the shift sold at close. */
+    @Column(name = "stock_shortfall", nullable = false)
+    @Builder.Default
+    private boolean stockShortfall = false;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
@@ -163,6 +213,16 @@ public class Shift {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /** The shortage still to be settled by salary deduction or waiver once any cash recovery is taken off. */
+    public BigDecimal shortageNotRecovered() {
+        BigDecimal discrepancy = discrepancyAmount != null ? discrepancyAmount : BigDecimal.ZERO;
+        return cashRecoveryAmount != null ? discrepancy.subtract(cashRecoveryAmount) : discrepancy;
+    }
+
+    public boolean hasBlindCount() {
+        return blindCountedAt != null;
+    }
 
     @PrePersist
     protected void onCreate() {

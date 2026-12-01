@@ -46,26 +46,41 @@ public class LoginRateLimiterService {
     }
 
     /**
-     * Called before the password is verified so blocked callers do not burn bcrypt CPU.
+     * Records the attempt as a failure before the password is checked, then counts it with the others. Each parallel
+     * attempt sees every attempt committed before its own, so at most the limit reach the password check at once.
+     * A blocked attempt is removed again, so it does not lengthen the lockout. Returns the id of the recorded attempt.
      */
-    public void checkLoginAllowed(String phoneNumber, String ipAddress) {
+    public Long startLoginAttempt(String phoneNumber, String ipAddress) {
+        Long attemptId = attemptRepository.save(LoginAttempt.builder()
+                .phoneNumber(phoneNumber)
+                .ipAddress(ipAddress)
+                .success(false)
+                .build()).getId();
         OffsetDateTime windowStart = businessClock.now().minusMinutes(WINDOW_MINUTES);
 
         long phoneFailures = attemptRepository.countRecentFailures(phoneNumber, windowStart);
-        if (phoneFailures >= MAX_FAILURES_PER_PHONE) {
+        if (phoneFailures > MAX_FAILURES_PER_PHONE) {
+            attemptRepository.deleteById(attemptId);
             log.warn("Login blocked by phone limit: phone={} failures={} in last {}m",
-                    PhoneNumberMasking.mask(phoneNumber), phoneFailures, WINDOW_MINUTES);
+                    PhoneNumberMasking.mask(phoneNumber), phoneFailures - 1, WINDOW_MINUTES);
             throw tooManyRequests();
         }
 
         if (ipAddress != null) {
             long ipFailures = attemptRepository.countRecentFailuresByIp(ipAddress, windowStart);
-            if (ipFailures >= MAX_FAILURES_PER_IP) {
+            if (ipFailures > MAX_FAILURES_PER_IP) {
+                attemptRepository.deleteById(attemptId);
                 log.warn("Login blocked by IP limit: ip={} failures={} in last {}m",
-                        ipAddress, ipFailures, WINDOW_MINUTES);
+                        ipAddress, ipFailures - 1, WINDOW_MINUTES);
                 throw tooManyRequests();
             }
         }
+        return attemptId;
+    }
+
+    @Transactional
+    public void markLoginSucceeded(Long attemptId) {
+        attemptRepository.markSucceeded(attemptId);
     }
 
     /**
@@ -73,7 +88,8 @@ public class LoginRateLimiterService {
      * when only the phone is over its limit, so strangers cannot lock a user out of resets.
      */
     public boolean isResetEmailAllowed(String phoneNumber, String ipAddress) {
-        if (ipAddress != null && incrementAndCheck("ip:" + ipAddress, MAX_RESET_REQUESTS_PER_IP)) {
+        if (ipAddress != null && incrementAndCheck("ip:" + ClientIpResolver.rateLimitKey(ipAddress),
+                MAX_RESET_REQUESTS_PER_IP)) {
             log.warn("Password reset request blocked by IP limit: ip={}", ipAddress);
             throw new TooManyRequestsException(ErrorCodes.TOO_MANY_PASSWORD_RESET_REQUESTS,
                     Map.of("minutes", WINDOW_MINUTES),
@@ -84,15 +100,6 @@ public class LoginRateLimiterService {
             return false;
         }
         return true;
-    }
-
-    @Transactional
-    public void recordAttempt(String phoneNumber, String ipAddress, boolean success) {
-        attemptRepository.save(LoginAttempt.builder()
-                .phoneNumber(phoneNumber)
-                .ipAddress(ipAddress)
-                .success(success)
-                .build());
     }
 
     /** Lets a user whose password was just reset by an admin sign in at once, even after a lockout. */

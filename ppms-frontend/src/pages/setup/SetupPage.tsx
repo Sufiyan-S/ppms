@@ -8,13 +8,18 @@ import type { PumpSummary, SetupChecklist } from '../../api/pumpApi'
 import { useAuthStore } from '../../store/authStore'
 import { usePumpStore } from '../../store/usePumpStore'
 import { canPerformAction } from '../../permissions/permissions'
+import type { FuelType } from '../../types/shift'
+import { isPriceStale } from '../../utils/fuelPrices'
 import { Page } from '../../components/layout/Page'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { PageSection } from '../../components/layout/PageSection'
 import { useUrlParam } from '../../components/layout/useUrlParam'
 import { SkeletonRows } from '../../components/Skeleton'
 import { StatusBadge } from '../../components/StatusBadge'
-import { FuelPricesContent } from './FuelPricesContent'
+import { DemoBadge } from '../../components/DemoBadge'
+import { FuelPriceCard } from './prices/FuelPriceCard'
+import { StalePricesAlert } from './prices/StalePricesAlert'
+import { ManagerMeterAdjustments } from './nozzles/ManagerMeterAdjustments'
 import { SetupArea } from './SetupArea'
 import { SetupHub } from './SetupHub'
 import { SetupStepper } from './SetupStepper'
@@ -25,13 +30,14 @@ import { useSetupOverview } from './useSetupOverview'
 /** ?action= values the command palette can open Setup with. */
 const ACTION_STEPS: Record<string, SectionKey> = { 'add-staff': 'staff', 'set-fuel-prices': 'prices' }
 
-/** A manager may only keep the daily fuel prices up to date. */
+/** A manager sees today's fuel prices, which only the owner or an admin may change, and asks for meter adjustments. */
 function ManagerFuelPrices({ pump }: { pump: PumpSummary }) {
   const { t } = useTranslation('setup')
   const { data: currentPrices = [] } = useQuery({
     queryKey: ['fuelPrices', pump.id],
     queryFn: () => pumpApi.getCurrentPrices(pump.id),
   })
+  const fuelTypes = [...new Set(pump.dus.flatMap((du) => du.nozzles.map((nozzle) => nozzle.fuelType)))] as FuelType[]
   return (
     <>
       <div className="ui-alert flex items-start gap-2.5 border border-info bg-info-bg text-sm text-info">
@@ -39,7 +45,18 @@ function ManagerFuelPrices({ pump }: { pump: PumpSummary }) {
         <p>{t('sections.managerNote')}</p>
       </div>
       <PageSection title={t('steps.names.prices')}>
-        <FuelPricesContent pump={pump} currentPrices={currentPrices} />
+        <div className="space-y-4">
+          {currentPrices.length > 0 && isPriceStale(currentPrices) && <StalePricesAlert currentPrices={currentPrices} />}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {fuelTypes.map((fuelType) => (
+              <FuelPriceCard key={fuelType} fuelType={fuelType}
+                currentPrice={currentPrices.find((price) => price.fuelType === fuelType)?.pricePerUnit} />
+            ))}
+          </div>
+        </div>
+      </PageSection>
+      <PageSection title={t('nozzles.reading.managerTitle')}>
+        <ManagerMeterAdjustments pumpId={pump.id} />
       </PageSection>
     </>
   )
@@ -122,6 +139,7 @@ export default function SetupPage() {
         backLink={isAreaOfHub ? { to: `${pathname}${searchForHub(searchParams)}`, label: t('hub.backLink') } : undefined}
         badges={pump && (
           <>
+            {pump.demo && <DemoBadge />}
             {checklist && (complete
               ? <StatusBadge tone="ok" icon={Check} label={t('steps.complete')} />
               : <StatusBadge tone="warn" label={t('checklist.doneCount', { done: checklist.doneCount, required: checklist.requiredCount })} />
@@ -132,6 +150,8 @@ export default function SetupPage() {
           </>
         )}
       />
+
+      {pump?.demo && <p className="ui-alert text-sm border border-info bg-info-bg text-info">{t('demo.banner')}</p>}
 
       {!isLoading && pumps.length === 0 ? (
         <p className="ui-empty">{t('page.noPumps')}</p>

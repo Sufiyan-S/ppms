@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ancillaryApi } from '../../api/ancillaryApi'
-import type { AncillaryProductPrice } from '../../api/ancillaryApi'
+import type { AncillaryProductPrice, SetProductPriceRequest } from '../../api/ancillaryApi'
 import { useToastStore } from '../../store/toastStore'
 import { formatCurrency } from '../../utils/format'
 
@@ -14,7 +14,7 @@ export function useSetSellingPrice(pumpId: number, productId: number, onSaved: (
   const { addToast } = useToastStore()
 
   return useMutation({
-    mutationFn: (pricePerUnit: number) => ancillaryApi.setPrice(pumpId, productId, { pricePerUnit }),
+    mutationFn: (request: SetProductPriceRequest) => ancillaryApi.setPrice(pumpId, productId, request),
     onSuccess: (price) => {
       queryClient.setQueryData<AncillaryProductPrice[]>(priceHistoryKey(pumpId, productId), (history = []) => [price, ...history])
       queryClient.invalidateQueries({ queryKey: priceHistoryKey(pumpId, productId) })

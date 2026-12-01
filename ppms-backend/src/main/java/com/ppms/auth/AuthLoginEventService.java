@@ -13,13 +13,11 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class AuthLoginEventService {
 
-    private final LoginRateLimiterService rateLimiterService;
     private final AuditService auditService;
     private final Counter loginSuccessCounter;
     private final Counter loginFailureCounter;
 
     public void onLoginSuccess(User user, String ipAddress) {
-        rateLimiterService.recordAttempt(user.getPhoneNumber(), ipAddress, true);
         log.info("Login successful: userId={} ip={}", user.getId(), ipAddress);
         loginSuccessCounter.increment();
 
@@ -30,7 +28,6 @@ public class AuthLoginEventService {
     }
 
     public void onLoginFailure(String phoneNumber, String ipAddress) {
-        rateLimiterService.recordAttempt(phoneNumber, ipAddress, false);
         String maskedPhone = PhoneNumberMasking.mask(phoneNumber);
         log.warn("Login failed: phone={} ip={}", maskedPhone, ipAddress);
         loginFailureCounter.increment();

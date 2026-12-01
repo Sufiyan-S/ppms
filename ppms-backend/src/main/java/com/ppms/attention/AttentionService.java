@@ -1,5 +1,7 @@
 package com.ppms.attention;
 
+import com.ppms.cash.CashDropRepository;
+import com.ppms.cash.CashDropService;
 import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.text.CodedText;
@@ -10,12 +12,17 @@ import com.ppms.credit.CreditAgingService;
 import com.ppms.credit.CreditPayment;
 import com.ppms.credit.CreditPaymentRepository;
 import com.ppms.credit.CreditStatus;
+import com.ppms.dayclose.DayCloseRepository;
+import com.ppms.dayclose.DayCloseStatus;
 import com.ppms.document.PumpDocument;
 import com.ppms.document.PumpDocumentRepository;
 import com.ppms.expense.ExpenseApprovalStatus;
 import com.ppms.expense.PumpExpenseRepository;
 import com.ppms.fuel.GlobalFuelPrice;
 import com.ppms.fuel.GlobalFuelPriceRepository;
+import com.ppms.inventory.DipCheckRepository;
+import com.ppms.inventory.ShortageClaimQueryService;
+import com.ppms.inventory.WetStockLossAlertService;
 import com.ppms.invoice.CreditInvoiceService;
 import com.ppms.pump.NozzleCalibrationLog;
 import com.ppms.pump.NozzleCalibrationLogRepository;
@@ -24,6 +31,7 @@ import com.ppms.pump.PumpLocationRepository;
 import com.ppms.pump.PumpService;
 import com.ppms.pump.PumpShiftDefinitionRepository;
 import com.ppms.pump.TankStatus;
+import com.ppms.pump.UndergroundTank;
 import com.ppms.pump.UndergroundTankRepository;
 import com.ppms.report.BalanceSheet;
 import com.ppms.report.BalanceSheetReportType;
@@ -31,6 +39,7 @@ import com.ppms.report.BalanceSheetRepository;
 import com.ppms.settlement.PaymentSettlementRepository;
 import com.ppms.settlement.SettlementPaymentType;
 import com.ppms.shift.Shift;
+import com.ppms.shift.ShiftFuelReadingRepository;
 import com.ppms.shift.ShiftRepository;
 import com.ppms.shift.ShiftStatus;
 import com.ppms.user.User;
@@ -80,6 +89,11 @@ public class AttentionService {
     private static final String DOCUMENTS_PATH = "/dashboard/documents";
     private static final String CALIBRATION_PATH = "/dashboard/calibration";
     private static final String SETUP_PATH = "/dashboard/setup";
+    private static final String RECONCILIATION_PATH = "/dashboard/inventory?tab=reconciliation";
+    private static final String INVENTORY_PATH = "/dashboard/inventory";
+    private static final String CLAIMS_PATH = "/dashboard/inventory?tab=claims";
+    private static final String SAFE_PATH = "/dashboard/cash?tab=safe";
+    private static final String DAY_CLOSE_APPROVALS_PATH = "/dashboard/day-close?view=approvals";
 
     private static final Comparator<AttentionItem> MOST_URGENT_FIRST = Comparator
             .comparing(AttentionItem::severity)
@@ -99,15 +113,30 @@ public class AttentionService {
     private final GlobalFuelPriceRepository fuelPriceRepository;
     private final UndergroundTankRepository tankRepository;
     private final PumpShiftDefinitionRepository shiftDefinitionRepository;
+    private final DipCheckRepository dipCheckRepository;
+    private final ShiftFuelReadingRepository fuelReadingRepository;
+    private final WetStockLossAlertService wetStockLossAlertService;
+    private final ShortageClaimQueryService shortageClaimQueryService;
+    private final CashDropService cashDropService;
+    private final DayCloseRepository dayCloseRepository;
     private final BusinessClock businessClock;
+
+    /** The pump's items with the credit aging they were built from. */
+    public record PumpAttention(List<AttentionItem> items, CreditAgingResponse creditAging) {
+    }
 
     @Transactional(readOnly = true)
     public List<AttentionItem> itemsForPump(Long pumpId, User currentUser) {
+        return itemsAndCreditAgingForPump(pumpId, currentUser).items();
+    }
+
+    @Transactional(readOnly = true)
+    public PumpAttention itemsAndCreditAgingForPump(Long pumpId, User currentUser) {
         PumpLocation pump = pumpLocationRepository.findById(pumpId)
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.PUMP, "Pump not found"));
-        List<AttentionItem> items = checksFor(pump, currentUser);
-        items.sort(MOST_URGENT_FIRST);
-        return items;
+        PumpAttention attention = checksFor(pump, currentUser);
+        attention.items().sort(MOST_URGENT_FIRST);
+        return attention;
     }
 
     /** Every pump the user can open, the pump named on each item. */
@@ -115,32 +144,38 @@ public class AttentionService {
     public List<AttentionItem> itemsForMyPumps(User currentUser) {
         List<AttentionItem> items = new ArrayList<>();
         for (PumpLocation pump : pumpService.findMyPumps(currentUser)) {
-            items.addAll(checksFor(pump, currentUser));
+            items.addAll(checksFor(pump, currentUser).items());
         }
         items.sort(MOST_URGENT_FIRST);
         return items;
     }
 
-    private List<AttentionItem> checksFor(PumpLocation pump, User currentUser) {
+    private PumpAttention checksFor(PumpLocation pump, User currentUser) {
         List<AttentionItem> items = new ArrayList<>();
         Item item = new Item(pump);
-        addCreditItems(items, item, pump.getId());
+        List<CreditPayment> pendingPayments = creditPaymentRepository.findPendingApprovalByPumpId(pump.getId());
+        CreditAgingResponse creditAging = creditAgingService.agingOfPump(pump.getId(), pendingPayments);
+        addCreditItems(items, item, creditAging.clients());
         if (currentUser.getRole() == UserRole.ACCOUNTANT) {
-            return items;
+            return new PumpAttention(items, creditAging);
         }
-        addPendingApprovals(items, item, pump.getId());
+        List<UndergroundTank> tanks = tankRepository.findByPumpId(pump.getId());
+        addPendingApprovals(items, item, pump.getId(), pendingPayments);
+        addPendingCashDrops(items, item, pump.getId());
+        addUnapprovedDayCloses(items, item, pump.getId());
         addShortages(items, item, pump.getId());
         addUnsettledPayments(items, item, pump.getId());
         addBalanceSheets(items, item, pump.getId());
         addShifts(items, item, pump.getId());
         addDocuments(items, item, pump.getId());
         addCalibrations(items, item, pump.getId());
-        addSetupAndPrices(items, item, pump);
-        return items;
+        addWetStock(items, item, pump.getId(), tanks);
+        addOverdueShortageClaims(items, item, pump.getId());
+        addSetupAndPrices(items, item, pump, tanks);
+        return new PumpAttention(items, creditAging);
     }
 
-    private void addCreditItems(List<AttentionItem> items, Item item, Long pumpId) {
-        List<CreditAgingResponse.Row> rows = creditAgingService.agingOfPump(pumpId).clients();
+    private void addCreditItems(List<AttentionItem> items, Item item, List<CreditAgingResponse.Row> rows) {
         List<CreditAgingResponse.Row> overdue = rows.stream().filter(row -> row.daysOverdue() > 0).toList();
         if (!overdue.isEmpty()) {
             items.add(item.of(AttentionType.OVERDUE_CREDIT, AttentionSeverity.HIGH, overdue.size(),
@@ -160,10 +195,9 @@ public class AttentionService {
         }
     }
 
-    private void addPendingApprovals(List<AttentionItem> items, Item item, Long pumpId) {
+    private void addPendingApprovals(List<AttentionItem> items, Item item, Long pumpId, List<CreditPayment> payments) {
         long expenseCount = expenseRepository.countByPumpIdAndApprovalStatus(pumpId, ExpenseApprovalStatus.PENDING_APPROVAL);
         BigDecimal expenseAmount = expenseRepository.sumAmountByPumpIdAndApprovalStatus(pumpId, ExpenseApprovalStatus.PENDING_APPROVAL);
-        List<CreditPayment> payments = creditPaymentRepository.findPendingApprovalByPumpId(pumpId);
         long total = expenseCount + payments.size();
         if (total == 0) {
             return;
@@ -183,6 +217,29 @@ public class AttentionService {
                     plural(expenseCount, "expense") + " and " + plural(payments.size(), "credit payment") + waiting);
         }
         items.add(item.of(AttentionType.PENDING_APPROVALS, AttentionSeverity.MEDIUM, total, amount, reason, APPROVALS_PATH));
+    }
+
+    private void addPendingCashDrops(List<AttentionItem> items, Item item, Long pumpId) {
+        CashDropRepository.DropTotal pending = cashDropService.pendingTotal(pumpId);
+        if (pending.getDropCount() == 0) {
+            return;
+        }
+        items.add(item.of(AttentionType.PENDING_CASH_DROPS, AttentionSeverity.HIGH, pending.getDropCount(),
+                pending.getAmount().setScale(2, RoundingMode.HALF_UP),
+                counted(ServerTextCodes.ATTENTION_PENDING_CASH_DROPS, pending.getDropCount(),
+                        plural(pending.getDropCount(), "cash drop") + " waiting to be confirmed in the safe"),
+                SAFE_PATH));
+    }
+
+    private void addUnapprovedDayCloses(List<AttentionItem> items, Item item, Long pumpId) {
+        long unapproved = dayCloseRepository.countByPumpIdAndStatus(pumpId, DayCloseStatus.CLOSED);
+        if (unapproved == 0) {
+            return;
+        }
+        items.add(item.of(AttentionType.DAY_CLOSES_UNAPPROVED, AttentionSeverity.MEDIUM, unapproved, null,
+                counted(ServerTextCodes.ATTENTION_DAY_CLOSES_UNAPPROVED, unapproved,
+                        plural(unapproved, "closed day") + " waiting for your approval"),
+                DAY_CLOSE_APPROVALS_PATH));
     }
 
     private void addShortages(List<AttentionItem> items, Item item, Long pumpId) {
@@ -345,14 +402,73 @@ public class AttentionService {
                 nozzles + " due for calibration within " + CALIBRATION_WARNING_DAYS + " days");
     }
 
-    private void addSetupAndPrices(List<AttentionItem> items, Item item, PumpLocation pump) {
+    private void addWetStock(List<AttentionItem> items, Item item, Long pumpId, List<UndergroundTank> tanks) {
+        int tanksLosing = wetStockLossAlertService.tanksWithLossAboveLimit(pumpId).size();
+        if (tanksLosing > 0) {
+            int days = WetStockLossAlertService.WINDOW_DAYS;
+            items.add(item.of(AttentionType.WET_STOCK_LOSS, AttentionSeverity.HIGH, tanksLosing, null,
+                    new CodedText(ServerTextCodes.ATTENTION_WET_STOCK_LOSS, params("count", tanksLosing, "days", days),
+                            plural(tanksLosing, "tank") + " losing more fuel than its limit over the last " + days + " days"),
+                    RECONCILIATION_PATH));
+        }
+        Object[] shortfall = fuelReadingRepository.summariseUncoveredShortfallsByPumpId(pumpId).get(0);
+        long shiftsShort = (Long) shortfall[0];
+        if (shiftsShort > 0) {
+            BigDecimal litres = ((BigDecimal) shortfall[1]).setScale(2, RoundingMode.HALF_UP);
+            Map<String, Object> shortfallParams = new LinkedHashMap<>();
+            shortfallParams.put("count", shiftsShort);
+            shortfallParams.put("litres", litres.toPlainString());
+            items.add(item.of(AttentionType.STOCK_SHORTFALL, AttentionSeverity.HIGH, shiftsShort, null,
+                    new CodedText(ServerTextCodes.ATTENTION_STOCK_SHORTFALL, shortfallParams,
+                            "Stock went negative: " + plural(shiftsShort, "shift") + " sold " + litres.toPlainString()
+                                    + " L more than the tanks held — record the missing delivery"),
+                    INVENTORY_PATH));
+        }
+        long tanksWithoutDip = tanksWithoutDipYesterday(pumpId, tanks);
+        if (tanksWithoutDip > 0) {
+            items.add(item.of(AttentionType.MISSING_DIPS, AttentionSeverity.LOW, tanksWithoutDip, null,
+                    counted(ServerTextCodes.ATTENTION_MISSING_DIPS, tanksWithoutDip,
+                            plural(tanksWithoutDip, "tank") + " with no dip reading yesterday"),
+                    INVENTORY_PATH));
+        }
+    }
+
+    private void addOverdueShortageClaims(List<AttentionItem> items, Item item, Long pumpId) {
+        ShortageClaimQueryService.OverdueClaims overdue = shortageClaimQueryService.overdueClaims(pumpId, businessClock.now());
+        if (overdue.count() == 0) {
+            return;
+        }
+        int days = ShortageClaimQueryService.OPEN_CLAIM_ATTENTION_DAYS;
+        items.add(item.of(AttentionType.SHORTAGE_CLAIMS_OPEN, AttentionSeverity.MEDIUM, overdue.count(), overdue.amount(),
+                new CodedText(ServerTextCodes.ATTENTION_SHORTAGE_CLAIMS_OPEN, params("count", overdue.count(), "days", days),
+                        plural(overdue.count(), "shortage claim") + " raised more than " + days
+                                + " days ago still waiting for the supplier"),
+                CLAIMS_PATH));
+    }
+
+    /** Active tanks holding fuel that already existed yesterday but had no dip taken during it. */
+    private long tanksWithoutDipYesterday(Long pumpId, List<UndergroundTank> tanks) {
+        LocalDate yesterday = businessClock.today().minusDays(1);
+        var yesterdayStart = businessClock.startOfDay(yesterday);
+        var todayStart = businessClock.startOfDay(yesterday.plusDays(1));
+        Set<Long> dipped = new HashSet<>(dipCheckRepository.findTankIdsDippedBetween(pumpId, yesterdayStart, todayStart));
+        return tanks.stream()
+                .filter(tank -> tank.getStatus() == TankStatus.ACTIVE)
+                .filter(tank -> tank.getCurrentStock().signum() > 0)
+                .filter(tank -> tank.getCreatedAt().isBefore(yesterdayStart))
+                .map(UndergroundTank::getId)
+                .filter(tankId -> !dipped.contains(tankId))
+                .count();
+    }
+
+    private void addSetupAndPrices(List<AttentionItem> items, Item item, PumpLocation pump, List<UndergroundTank> tanks) {
         LocalDate today = businessClock.today();
         List<GlobalFuelPrice> prices = fuelPriceRepository.findCurrentPricesForPump(pump.getId());
         Map<String, String> missing = new LinkedHashMap<>();
         if (!CreditInvoiceService.hasGstDetails(pump)) {
             missing.put("GST_DETAILS", "GST details");
         }
-        if (tankRepository.findByPumpId(pump.getId()).stream().allMatch(tank -> tank.getStatus() == TankStatus.DECOMMISSIONED)) {
+        if (tanks.stream().allMatch(tank -> tank.getStatus() == TankStatus.DECOMMISSIONED)) {
             missing.put("TANKS", "tanks");
         }
         if (prices.isEmpty()) {

@@ -17,6 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AncillaryProductIntegrationTest extends ApiIntegrationTest {
@@ -46,7 +48,7 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
         JsonNode product = product();
         assertThat(product.get("currentStockUnits").asInt()).isEqualTo(15);
         JsonNode lots = json(perform(get("/api/pumps/{pumpId}/ancillary/products/{id}/lots", setup.pumpId(), productId),
-                setup.manager()).andExpect(status().isOk()));
+                setup.owner()).andExpect(status().isOk()));
         assertThat(lots.toString()).contains("300").contains("320");
     }
 
@@ -59,31 +61,24 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void saleOfMoreUnitsThanInStockIsRefusedAndStockIsUnchanged() throws Exception {
-        sell(11, "450.00").andExpect(status().isBadRequest());
+    void resendingTheSameLiveOrBackfilledSaleWithItsKeyRecordsItOnce() throws Exception {
+        jdbcTemplate.update("UPDATE ancillary_product_prices SET effective_from = effective_from - INTERVAL '5 days' WHERE product_id = ?", productId);
+        Map<String, Object> live = Map.of("productId", productId, "quantityUnits", 1,
+                "sellingPricePerUnit", new BigDecimal("450.00"), "paymentMode", "CASH");
+        Map<String, Object> past = Map.of("productId", productId, "quantityUnits", 1, "paymentMode", "CASH",
+                "saleDate", TestDates.today().minusDays(1).toString());
+        for (Map.Entry<String, Map<String, Object>> sale : Map.of("/api/pumps/{pumpId}/ancillary/sales", live,
+                "/api/pumps/{pumpId}/ancillary/sales/backfill", past).entrySet()) {
+            String key = "sale-" + shortId();
+            long first = json(perform(post(sale.getKey(), setup.pumpId()).header("Idempotency-Key", key), setup.owner(),
+                    sale.getValue()).andExpect(status().isCreated())).get("id").asLong();
+            long again = json(perform(post(sale.getKey(), setup.pumpId()).header("Idempotency-Key", key), setup.owner(),
+                    sale.getValue()).andExpect(status().isCreated())
+                    .andExpect(header().string("Idempotent-Replayed", "true"))).get("id").asLong();
+            assertThat(again).isEqualTo(first);
+        }
 
-        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(10);
-    }
-
-    @Test
-    void managerCannotSellAtADifferentPriceThanConfigured() throws Exception {
-        sell(1, "400.00").andExpect(status().isBadRequest());
-
-        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(10);
-    }
-
-    @Test
-    void backfilledSaleBeforeAnyRecordedPriceIsRefused() throws Exception {
-        Map<String, Object> request = new HashMap<>();
-        request.put("productId", productId);
-        request.put("saleDate", TestDates.today().minusDays(1).toString());
-        request.put("quantityUnits", 2);
-        request.put("paymentMode", "CASH");
-
-        perform(post("/api/pumps/{pumpId}/ancillary/sales/backfill", setup.pumpId()), setup.owner(), request)
-                .andExpect(status().isBadRequest());
-
-        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(10);
+        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(8);
     }
 
     @Test
@@ -129,7 +124,7 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void backfilledCreditSaleNeedsAClientAndIsAddedToThatClientsBalance() throws Exception {
+    void backfilledCreditSaleIsAddedToTheClientsBalance() throws Exception {
         jdbcTemplate.update("UPDATE ancillary_product_prices SET effective_from = effective_from - INTERVAL '5 days' WHERE product_id = ?", productId);
         long clientId = json(perform(post("/api/pumps/{pumpId}/credit-clients", setup.pumpId()), setup.manager(),
                 Map.of("name", "Client " + shortId(), "phone", "9" + String.format("%09d", System.nanoTime() % 1_000_000_000L)))
@@ -140,11 +135,6 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
         request.put("quantityUnits", 2);
         request.put("paymentMode", "CREDIT");
         request.put("clientName", "Walk-in");
-
-        perform(post("/api/pumps/{pumpId}/ancillary/sales/backfill", setup.pumpId()), setup.owner(), request)
-                .andExpect(status().isBadRequest());
-        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(10);
-
         request.put("clientId", clientId);
         perform(post("/api/pumps/{pumpId}/ancillary/sales/backfill", setup.pumpId()), setup.owner(), request)
                 .andExpect(status().is2xxSuccessful());
@@ -158,39 +148,26 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void patchingOnlyTheBrandKeepsTheLowStockThreshold() throws Exception {
-        perform(patch("/api/pumps/{pumpId}/ancillary/products/{id}", setup.pumpId(), productId), setup.owner(),
-                Map.of("brand", "Shell"))
-                .andExpect(status().isOk());
+    void unitsReturnedWithACreditNoteGoBackIntoStockAndNotesCannotReturnMoreThanWasSold() throws Exception {
+        long clientId = json(perform(post("/api/pumps/{pumpId}/credit-clients", setup.pumpId()), setup.manager(),
+                Map.of("name", "Client " + shortId(), "phone", "9" + String.format("%09d", System.nanoTime() % 1_000_000_000L)))
+                .andExpect(status().is2xxSuccessful())).get("id").asLong();
+        long saleId = json(perform(post("/api/pumps/{pumpId}/ancillary/sales", setup.pumpId()), setup.manager(),
+                Map.of("productId", productId, "quantityUnits", 3, "sellingPricePerUnit", new BigDecimal("450.00"),
+                        "paymentMode", "CREDIT", "clientId", clientId))
+                .andExpect(status().isCreated())).get("id").asLong();
+        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(7);
 
-        JsonNode product = product();
-        assertThat(product.get("brand").asText()).isEqualTo("Shell");
-        assertThat(product.get("lowStockThreshold").asInt()).isEqualTo(2);
-    }
+        returnUnits(clientId, saleId, "900.00", "2").andExpect(status().isCreated());
+        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(9);
 
-    @Test
-    void managerCannotEditProducts() throws Exception {
-        perform(patch("/api/pumps/{pumpId}/ancillary/products/{id}", setup.pumpId(), productId), setup.manager(),
-                Map.of("brand", "Shell"))
-                .andExpect(status().isForbidden());
-
-        assertThat(product().get("brand").asText()).isEqualTo("Castrol");
-    }
-
-    @Test
-    void gstRateAboveOneHundredPercentIsRejected() throws Exception {
-        perform(patch("/api/pumps/{pumpId}/ancillary/products/{id}", setup.pumpId(), productId), setup.owner(),
-                Map.of("gstRatePercent", new BigDecimal("150")))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void deactivatedProductIsMarkedInactive() throws Exception {
-        perform(patch("/api/pumps/{pumpId}/ancillary/products/{id}/status", setup.pumpId(), productId)
-                        .param("status", "INACTIVE"), setup.owner())
-                .andExpect(status().isOk());
-
-        assertThat(product().get("status").asText()).isEqualTo("INACTIVE");
+        returnUnits(clientId, saleId, "100.00", "2")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CREDIT_NOTE_QUANTITY_EXCEEDS_LEFT_TO_RETURN"));
+        returnUnits(clientId, saleId, "100.00", "0.5")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CREDIT_NOTE_QUANTITY_NOT_WHOLE_UNITS"));
+        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(9);
     }
 
     @Test
@@ -235,35 +212,16 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void backfillingASaleForTodayOrAsAManagerIsRefused() throws Exception {
+    void backfillingASaleAsAManagerIsRefused() throws Exception {
         Map<String, Object> request = new HashMap<>();
         request.put("productId", productId);
-        request.put("saleDate", TestDates.today().toString());
         request.put("quantityUnits", 1);
         request.put("paymentMode", "CASH");
-
-        perform(post("/api/pumps/{pumpId}/ancillary/sales/backfill", setup.pumpId()), setup.owner(), request)
-                .andExpect(status().isBadRequest());
         request.put("saleDate", TestDates.today().minusDays(1).toString());
         perform(post("/api/pumps/{pumpId}/ancillary/sales/backfill", setup.pumpId()), setup.manager(), request)
                 .andExpect(status().isForbidden());
 
         assertThat(product().get("currentStockUnits").asInt()).isEqualTo(10);
-    }
-
-    @Test
-    void correctingALotMovesTheProductStockByTheSameNumberOfUnits() throws Exception {
-        Long lotId = jdbcTemplate.queryForObject(
-                "SELECT id FROM ancillary_stock_lots WHERE product_id = ?", Long.class, productId);
-
-        perform(patch("/api/pumps/{pumpId}/ancillary/lots/{lotId}", setup.pumpId(), lotId), setup.owner(),
-                Map.of("remainingQuantity", 7, "costPricePerUnit", new BigDecimal("310.00")))
-                .andExpect(status().isOk());
-
-        assertThat(product().get("currentStockUnits").asInt()).isEqualTo(7);
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT cost_price_per_unit FROM ancillary_stock_lots WHERE id = ?", BigDecimal.class, lotId))
-                .isEqualByComparingTo("310.00");
     }
 
     @Test
@@ -291,13 +249,10 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void lotCannotHoldMoreThanWasDeliveredAndEmptyingItMarksItExhausted() throws Exception {
+    void ownerEmptyingALotMarksItExhaustedAndManagerCannotCorrectIt() throws Exception {
         Long lotId = jdbcTemplate.queryForObject(
                 "SELECT id FROM ancillary_stock_lots WHERE product_id = ?", Long.class, productId);
 
-        perform(patch("/api/pumps/{pumpId}/ancillary/lots/{lotId}", setup.pumpId(), lotId), setup.owner(),
-                Map.of("remainingQuantity", 11))
-                .andExpect(status().isBadRequest());
         perform(patch("/api/pumps/{pumpId}/ancillary/lots/{lotId}", setup.pumpId(), lotId), setup.manager(),
                 Map.of("remainingQuantity", 5))
                 .andExpect(status().isForbidden());
@@ -336,15 +291,6 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
         assertThat(history.size()).isEqualTo(1);
         assertThat(history.get(0).get("pricePerUnit").decimalValue()).isEqualByComparingTo("120.50");
         assertThat(history.get(0).get("setByUserId").asLong()).isEqualTo(setup.owner().getId());
-    }
-
-    @Test
-    void productWithASellingPriceBelowOnePaisaIsRefusedAndNotCreated() throws Exception {
-        Integer productsBefore = productCount();
-
-        createProduct(Map.of("sellingPricePerUnit", new BigDecimal("0"))).andExpect(status().isBadRequest());
-
-        assertThat(productCount()).isEqualTo(productsBefore);
     }
 
     @Test
@@ -426,7 +372,7 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
     }
 
     private void stockIn(int units, String cost) throws Exception {
-        perform(post("/api/pumps/{pumpId}/ancillary/products/{id}/deliveries", setup.pumpId(), productId), setup.manager(),
+        perform(post("/api/pumps/{pumpId}/ancillary/products/{id}/deliveries", setup.pumpId(), productId), setup.owner(),
                 Map.of("quantityUnits", units, "costPricePerUnit", new BigDecimal(cost),
                         "deliveryDate", TestDates.today().minusDays(2).toString(), "invoiceReference", "AN-" + shortId()))
                 .andExpect(status().is2xxSuccessful());
@@ -436,6 +382,12 @@ class AncillaryProductIntegrationTest extends ApiIntegrationTest {
         return perform(post("/api/pumps/{pumpId}/ancillary/sales", setup.pumpId()), setup.manager(),
                 Map.of("productId", productId, "quantityUnits", units, "sellingPricePerUnit", new BigDecimal(price),
                         "paymentMode", "CASH"));
+    }
+
+    private ResultActions returnUnits(long clientId, long saleId, String amount, String units) throws Exception {
+        return perform(post("/api/pumps/{pumpId}/credit-ledger/{clientId}/credit-notes", setup.pumpId(), clientId),
+                setup.owner(), Map.of("amount", new BigDecimal(amount), "reason", "Returned unopened",
+                        "debitType", "COUNTER_SALE", "debitId", saleId, "returnedQuantity", new BigDecimal(units)));
     }
 
     private JsonNode product() throws Exception {

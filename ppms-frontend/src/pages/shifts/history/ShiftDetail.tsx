@@ -12,8 +12,13 @@ import { useAuthStore } from '../../../store/authStore'
 import { parseApiError } from '../../../utils/apiError'
 import { formatIstDateTime } from '../../../utils/date'
 import { DiscrepancyBadge } from '../components/DiscrepancyBadge'
+import { AmendShiftModal } from '../amend/AmendShiftModal'
+import { canAmendShift } from '../amend/amendFigures'
 import { HandoverReportPanel } from '../modals/HandoverReportPanel'
 import { ResolveDiscrepancyModal } from '../modals/ResolveDiscrepancyModal'
+import { ShiftCloseFacts } from './ShiftCloseFacts'
+import { ShiftLitresByNozzle } from './ShiftLitresByNozzle'
+import { ShiftOperationsDetail } from '../operations/ShiftOperationsDetail'
 import { awaitingOwnerApprovalLabel, discrepancyAction, investigationLabel } from '../shiftLabels'
 
 const TIME = { hour: '2-digit', minute: '2-digit' } as const
@@ -24,6 +29,7 @@ export function ShiftDetail({ pumpId, shiftId }: { pumpId: number; shiftId: numb
   const role = useAuthStore((state) => state.user?.role)
   const [resolveOpen, setResolveOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [amendOpen, setAmendOpen] = useState(false)
   const { data: shift, isLoading, error } = useQuery({
     queryKey: ['shift', pumpId, shiftId],
     queryFn: () => shiftApi.getShift(pumpId, shiftId),
@@ -90,6 +96,8 @@ export function ShiftDetail({ pumpId, shiftId }: { pumpId: number; shiftId: numb
         </div>
       </section>
 
+      <ShiftLitresByNozzle shift={shift} />
+
       {shift.discrepancyAmount != null && (
         <section aria-labelledby={`shift-discrepancy-${shift.id}`} className="space-y-1">
           <h4 id={`shift-discrepancy-${shift.id}`} className="text-xs font-semibold text-ink-3">{t('handover.report.discrepancy')}</h4>
@@ -100,6 +108,10 @@ export function ShiftDetail({ pumpId, shiftId }: { pumpId: number; shiftId: numb
           {resolveAction === 'awaiting-owner' && <p className="font-medium text-warn">{awaitingOwnerApprovalLabel()}</p>}
         </section>
       )}
+
+      <ShiftCloseFacts shift={shift} />
+
+      <ShiftOperationsDetail shift={shift} />
 
       {shift.creditEntries.length > 0 && (
         <section aria-labelledby={`shift-credit-${shift.id}`}>
@@ -131,10 +143,14 @@ export function ShiftDetail({ pumpId, shiftId }: { pumpId: number; shiftId: numb
             {t('history.printHandover')}
           </button>
         )}
+        {canAmendShift(shift, role) && (
+          <button type="button" onClick={() => setAmendOpen(true)} className="ui-btn ui-btn-secondary">{t('amend.action')}</button>
+        )}
       </div>
 
       {resolveOpen && <ResolveDiscrepancyModal shift={shift} onClose={() => setResolveOpen(false)} />}
       {reportOpen && <HandoverReportPanel shift={shift} onClose={() => setReportOpen(false)} />}
+      {amendOpen && <AmendShiftModal shift={shift} onClose={() => setAmendOpen(false)} />}
     </article>
   )
 }

@@ -14,6 +14,12 @@ export type AttentionType =
   | 'CALIBRATIONS_DUE'
   | 'STALE_FUEL_PRICES'
   | 'SETUP_INCOMPLETE'
+  | 'WET_STOCK_LOSS'
+  | 'MISSING_DIPS'
+  | 'SHORTAGE_CLAIMS_OPEN'
+  | 'PENDING_CASH_DROPS'
+  | 'DAY_CLOSES_UNAPPROVED'
+  | 'STOCK_SHORTFALL'
 
 /** Most urgent first; the server already returns items in this order. */
 export type AttentionSeverity = 'HIGH' | 'MEDIUM' | 'LOW'

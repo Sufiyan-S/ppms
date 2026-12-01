@@ -130,7 +130,16 @@
     "shopSale": "Shop sale",
     "interest": "Interest",
     "paid": "Paid",
-    "overdue": "Overdue"
+    "overdue": "Overdue",
+    "reversed": "Reversed",
+    "paymentReversal": "Payment reversed",
+    "bounceCharge": "Bounce charge",
+    "demo": "Demo",
+    "openingBalance": "Opening balance",
+    "creditNote": "Credit note",
+    "writeOff": "Written off",
+    "depositApplied": "Deposit applied",
+    "advanceRefund": "Advance refund"
   },
   "passwordInput": {
     "show": "Show password"
@@ -153,7 +162,8 @@
     "FLEET_CARD": "Fleet Card",
     "CREDIT": "Credit",
     "BANK_TRANSFER": "Bank transfer",
-    "OTHER": "Other"
+    "OTHER": "Other",
+    "CHEQUE": "Cheque"
   },
   "notices": {
     "noPumpTitle": "No pump selected",
@@ -184,5 +194,16 @@
   "loadError": {
     "message": "Could not load this. Check your connection and retry."
   },
-  "duNumber": "DU #{{number}}"
+  "duNumber": "DU #{{number}}",
+  "cashCount": {
+    "note": "₹{{value}}",
+    "noteCount": "Number of {{note}} notes",
+    "addNote": "Add one {{note}} note",
+    "removeNote": "Remove one {{note}} note",
+    "coins": "Coins",
+    "coinsAmount": "Coins in rupees",
+    "total": "Total counted",
+    "typeTotal": "Just type the total",
+    "countNotes": "Count by notes"
+  }
 }

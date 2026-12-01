@@ -5,6 +5,7 @@ import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
+import com.ppms.dayclose.ClosedDayGuard;
 import com.ppms.user.User;
 import com.ppms.user.UserRepository;
 import com.ppms.user.UserRole;
@@ -35,6 +36,8 @@ public class ShiftHandoverService {
     private final ShiftService shiftService;
     private final ShiftReadModelService shiftReadModelService;
     private final BusinessClock businessClock;
+    private final ClosedDayGuard closedDayGuard;
+    private final ShiftOperatorRepository shiftOperatorRepository;
 
     public record HandoverResult(ShiftHandover handover, ShiftResponse closedShift, ShiftResponse openedShift) {}
 
@@ -51,6 +54,7 @@ public class ShiftHandoverService {
                     (outgoingShift.getStatus() == ShiftStatus.OPEN_OVERDUE
                             ? ". Close this shift and open a new shift for the incoming operator instead." : ""));
         }
+        closedDayGuard.requireOpen(pumpId, outgoingShift.getShiftDate());
         rejectAfterScheduledEnd(outgoingShift);
 
         handoverRepository.findByOutgoingShiftId(request.outgoingShiftId()).ifPresent(existing -> {
@@ -60,7 +64,7 @@ public class ShiftHandoverService {
                     " (handover ID: " + existing.getId() + ")");
         });
 
-        User incomingOperator = userRepository.findById(request.incomingOperatorId())
+        User incomingOperator = userRepository.findByIdForUpdate(request.incomingOperatorId())
                 .filter(user -> user.getRole() == UserRole.OPERATOR && pumpId.equals(user.getAssignedPumpId()))
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.OPERATOR, "Incoming operator not found"));
         if (incomingOperator.getStatus() != UserStatus.ACTIVE) {
@@ -74,13 +78,22 @@ public class ShiftHandoverService {
                     Map.of(),
                     "Incoming and outgoing operators cannot be the same person");
         }
+        if (!request.physicalCashVerified() || !request.meterReadingsVerified()) {
+            throw new BusinessException(ErrorCodes.HANDOVER_NOT_VERIFIED, Map.of(),
+                    "Both operators must confirm the cash was counted together and the meter readings were checked "
+                            + "before the shift is handed over.");
+        }
 
-        shiftRepository.findOpenShiftByOperator(request.incomingOperatorId()).ifPresent(existing -> {
-            throw new BusinessException(ErrorCodes.HANDOVER_OPERATOR_HAS_OPEN_SHIFT,
-                    Map.of("operatorName", incomingOperator.getFullName(), "shiftId", existing.getId()),
-                    incomingOperator.getFullName() + " already has an open shift (ID " + existing.getId() +
-                    "). They must close it before taking a handover.");
-        });
+        shiftRepository.findOpenShiftByOperator(request.incomingOperatorId()).map(Shift::getId)
+                .or(() -> shiftOperatorRepository.findByOperatorIdAndLeftAtIsNull(request.incomingOperatorId())
+                        .filter(member -> !member.getShiftId().equals(outgoingShift.getId()))
+                        .map(ShiftOperator::getShiftId))
+                .ifPresent(existingShiftId -> {
+                    throw new BusinessException(ErrorCodes.HANDOVER_OPERATOR_HAS_OPEN_SHIFT,
+                            Map.of("operatorName", incomingOperator.getFullName(), "shiftId", existingShiftId),
+                            incomingOperator.getFullName() + " already has an open shift (ID " + existingShiftId +
+                            "). They must close it before taking a handover.");
+                });
 
         if (request.closing() == null) {
             throw new BusinessException(ErrorCodes.HANDOVER_CLOSING_REQUIRED, Map.of(),

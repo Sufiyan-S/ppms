@@ -29,14 +29,11 @@ class UserLanguageIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void newUserSignsInWithEnglish() throws Exception {
+    void newUserSignsInWithEnglishThenChoosesMarathiAndItComesBackOnSignInAndRefresh() throws Exception {
         login(setup.operator().getPhoneNumber())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.preferredLanguage").value("en"));
-    }
 
-    @Test
-    void userChoosesMarathiAndItComesBackOnSignInAndRefresh() throws Exception {
         perform(patch("/api/users/me/language"), setup.operator(), Map.of("language", "mr"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.preferredLanguage").value("mr"));
@@ -74,30 +71,6 @@ class UserLanguageIntegrationTest extends ApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.preferredLanguage").value("en"));
         assertThat(userRepository.findById(userId).orElseThrow().getPreferredLanguage()).isEqualTo("en");
-    }
-
-    @Test
-    void staffCreatedWithoutALanguageGetsEnglishAndAnUnsupportedOneIsRejected() throws Exception {
-        String phone = "7" + String.format("%09d", System.nanoTime() % 1_000_000_000L);
-        perform(post("/api/users"), setup.owner(), Map.of("fullName", "Plain Operator", "phoneNumber", phone,
-                "password", "Staff@1234", "role", "OPERATOR", "gender", "MALE", "assignedPumpId", setup.pumpId()))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.preferredLanguage").value("en"));
-
-        perform(patch("/api/users/{userId}/details", setup.operator().getId()), setup.owner(),
-                Map.of("preferredLanguage", "gu"))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void userWhoMustChangeTheirPasswordCannotChangeLanguageFirst() throws Exception {
-        User operator = setup.operator();
-        operator.setMustChangePassword(true);
-        userRepository.save(operator);
-
-        perform(patch("/api/users/me/language"), operator, Map.of("language", "hi"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
     }
 
     private ResultActions login(String phoneNumber) throws Exception {

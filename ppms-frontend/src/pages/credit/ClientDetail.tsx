@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { serverText } from '../../utils/serverText'
 import { useTranslation } from 'react-i18next'
 import { withToggled } from '../../utils/setToggle'
@@ -12,12 +12,18 @@ import { SkeletonRows } from '../../components/Skeleton'
 import { EmptyState } from '../../components/EmptyState'
 import { useToastStore } from '../../store/toastStore'
 import { parseApiError } from '../../utils/apiError'
+import { attemptFor } from '../../utils/idempotencyKey'
+import type { SubmitAttempt } from '../../utils/idempotencyKey'
 import { IconButton } from '../../components/IconButton'
 import { RejectReasonDialog } from '../../components/RejectReasonDialog'
 import { StatusBadge } from '../../components/StatusBadge'
 import { MoneyText } from '../../components/AmountText'
 import { codeLabel } from '../../constants/labels'
 import { ClientActions } from './ClientActions'
+import { ClientDeskMenu } from './desk/ClientDeskMenu'
+import { DeskActionModal } from './desk/DeskActionModal'
+import { DisputeModal } from './desk/DisputeModal'
+import type { CreditDebitType } from '../../api/creditDeskApi'
 import { ActiveExtensionBanners } from './ActiveExtensionBanners'
 import { GrantExtensionModal } from './modals/GrantExtensionModal'
 import { RevokeExtensionModal } from './modals/RevokeExtensionModal'
@@ -29,17 +35,21 @@ import { RecordPaymentModal } from './modals/RecordPaymentModal'
 import { StatementModal } from './modals/StatementModal'
 import { SetInterestSettingsModal } from './modals/SetInterestSettingsModal'
 import { WaiveInterestModal } from './modals/WaiveInterestModal'
+import { ReversePaymentModal } from './modals/ReversePaymentModal'
 import { useClientLedger } from './useClientLedger'
 import { useLedgerFilters } from './useLedgerFilters'
 import { LedgerFilterBar } from './LedgerFilterBar'
 import { ClientSummaryCards } from './ClientSummaryCards'
 import { ClientInvoicesTab } from './ClientInvoicesTab'
+import { ClientFollowUpTab } from './collections/ClientFollowUpTab'
+import { ClientStatementsTab } from './collections/ClientStatementsTab'
+import { ClientVehiclesTab } from './vehicles/ClientVehiclesTab'
 import { formatCurrency, formatCurrencyOrDash } from '../../utils/format'
 import { PageTabs } from '../../components/layout/PageTabs'
 import { useActiveTab } from '../../components/layout/useActiveTab'
 import { useUrlParam } from '../../components/layout/useUrlParam'
 
-const RECORD_TABS = ['ledger', 'invoices'] as const
+const RECORD_TABS = ['ledger', 'invoices', 'followUp', 'statements', 'vehicles'] as const
 
 interface ClientDetailProps {
   clientId: number
@@ -52,7 +62,7 @@ interface ClientDetailProps {
  * ?action=record-payment opens Record payment, so the command palette and links can start there.
  */
 export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
-  const { t } = useTranslation('credit')
+  const { t } = useTranslation(['credit', 'collections'])
   const paymentAction = useUrlParam('action')
   const [showInterestSettingsModal, setShowInterestSettingsModal] = useState(false)
   const [showExtensionModal, setShowExtensionModal] = useState(false)
@@ -66,6 +76,10 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
   const [rejectingPayment, setRejectingPayment] = useState<CreditTransaction | null>(null)
   const [rejectError, setRejectError] = useState<string | null>(null)
   const [waivingInterest, setWaivingInterest] = useState<{ charge: CreditTransaction; sourceClientId: number } | null>(null)
+  const [reversingPayment, setReversingPayment] = useState<CreditTransaction | null>(null)
+  const [creditNoteFor, setCreditNoteFor] = useState<{ debit: CreditTransaction; sourceClientId: number } | null>(null)
+  const [disputing, setDisputing] = useState<CreditTransaction | null>(null)
+  const decisionAttempt = useRef<SubmitAttempt | null>(null)
   // Tracks which sections are expanded in the parent ledger view.
   // 'own' (parent's own transactions) starts expanded; sub-account sections start collapsed.
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['own']))
@@ -81,8 +95,10 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
   const canManageInterestForRole = canPerformAction('credit:manage-interest', role)
   const canApplyInterestForRole  = canPerformAction('credit:apply-interest', role)
   const canWaiveInterest   = canPerformAction('credit:waive-interest', role)
+  const canReversePayments = canPerformAction('credit:reverse-payment', role)
   const canManageExtensions = canPerformAction('credit:grant-extension', role)
   const canIssueInvoices   = canPerformAction('credit:issue-invoice', role)
+  const canManageVehicles  = canPerformAction('credit:manage-client', role)
   const activeTab = useActiveTab(RECORD_TABS, 'ledger', 'records')
   const [txPage, setTxPage] = useState(0)
   const [txPageSize, setTxPageSize] = useState(10)
@@ -122,8 +138,10 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
   })
 
   const approvePaymentMutation = useMutation({
-    mutationFn: ({ paymentId, status, reason }: { paymentId: number; status: 'APPROVED' | 'REJECTED'; reason?: string }) =>
-      creditApi.approvePayment(pumpId, paymentId, status, reason),
+    mutationFn: ({ paymentId, status, reason }: { paymentId: number; status: 'APPROVED' | 'REJECTED'; reason?: string }) => {
+      decisionAttempt.current = attemptFor(decisionAttempt.current, { paymentId, status, reason })
+      return creditApi.approvePayment(pumpId, paymentId, status, reason, decisionAttempt.current.key)
+    },
     onSuccess: (_payment, { status }) => {
       invalidateLedger()
       setRejectingPayment(null)
@@ -146,15 +164,14 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
   const effectiveOutstandingBalance = client
     ? Math.max(0, Math.round((client.outstandingBalance - pendingPaymentTotal) * 100) / 100)
     : 0
-  const canRecordPayment = !!client && canPerformAction('credit:record-payment', role) && (
-    effectiveOutstandingBalance > 0 ||
-    (client.isParent && childClients.length > 0)
-  )
+  // A payment above the balance is kept as an advance, so any open account can take one.
+  const canRecordPayment = !!client && client.closedAt == null && canPerformAction('credit:record-payment', role)
 
   const rowActions: LedgerRowActions = {
     canMoveEntries,
     canWaiveInterest,
     canApprovePayments,
+    canReversePayments,
     currentUserId: user?.userId,
     pendingPaymentRecorders,
     approvePayment: (paymentId) => approvePaymentMutation.mutate({ paymentId, status: 'APPROVED' }),
@@ -169,6 +186,12 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
       setReassignType(type)
     },
     onWaiveInterest: (charge, sourceClientId) => setWaivingInterest({ charge, sourceClientId }),
+    onReversePayment: setReversingPayment,
+    canIssueCreditNote: canPerformAction('credit:issue-credit-note', role),
+    canRaiseDispute: canPerformAction('credit:raise-dispute', role),
+    canResolveDispute: canPerformAction('credit:resolve-dispute', role),
+    onCreditNote: (debit, sourceClientId) => setCreditNoteFor({ debit, sourceClientId }),
+    onDispute: setDisputing,
   }
 
   const showPaymentModal = paymentAction.value === 'record-payment' && canRecordPayment
@@ -220,6 +243,26 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
           onWaived={() => { invalidateLedger(); addToast(t('detail.interestWaived'), 'success') }}
           onClose={() => setWaivingInterest(null)}
         />
+      )}
+      {reversingPayment && canReversePayments && (
+        <ReversePaymentModal
+          pumpId={pumpId}
+          payment={reversingPayment}
+          onReversed={() => { invalidateLedger(); addToast(t('reversePayment.reversed'), 'success') }}
+          onClose={() => setReversingPayment(null)}
+        />
+      )}
+      {creditNoteFor && (
+        <DeskActionModal kind="creditNote" pumpId={pumpId} clientId={creditNoteFor.sourceClientId}
+          clientName={client.name} available={creditNoteFor.debit.amount}
+          debit={{ type: creditNoteFor.debit.type as CreditDebitType, id: creditNoteFor.debit.referenceId, amount: creditNoteFor.debit.amount }}
+          onDone={() => { invalidateLedger(); addToast(t('desk.creditNote.done'), 'success') }}
+          onClose={() => setCreditNoteFor(null)} />
+      )}
+      {disputing && (
+        <DisputeModal pumpId={pumpId} debit={disputing}
+          onDone={() => { invalidateLedger(); addToast(t('desk.dispute.done'), 'success') }}
+          onClose={() => setDisputing(null)} />
       )}
       {rejectingPayment && (
         <RejectReasonDialog
@@ -277,7 +320,17 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
             onRecordPayment={() => paymentAction.set('record-payment')}
             onOpenStatement={() => setShowStatementModal(true)}
           />
+          <ClientDeskMenu pumpId={pumpId} client={client} allClients={allClients} userRole={role} />
         </div>
+
+        {client.closedAt != null && (
+          <p className="mt-3 ui-alert ui-alert-info text-sm">
+            {client.mergedIntoClientId != null ? t('desk.mergedNote') : t('desk.closedNote', { reason: client.closeReason ?? '' })}
+          </p>
+        )}
+        {client.closedAt == null && client.writtenOffOn != null && (
+          <p className="mt-3 ui-alert ui-alert-info text-sm">{t('desk.writtenOffNote', { date: client.writtenOffOn })}</p>
+        )}
 
         {canManageInterestForRole && isSubAccount && (
           <p className="mt-3 ui-card-plain px-4 py-2.5 text-sm text-ink-3">
@@ -332,7 +385,8 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
       <div className="mb-4">
         <PageTabs
           label={t('detail.recordsLabel')}
-          tabs={RECORD_TABS.map(tab => ({ id: tab, label: t(`detail.tabs.${tab}`) }))}
+          tabs={RECORD_TABS.filter(tab => tab !== 'vehicles' || canManageVehicles)
+            .map(tab => ({ id: tab, label: t(`detail.tabs.${tab}`) }))}
           activeTab={activeTab}
           param="records"
           resetParams={['invoice']}
@@ -341,9 +395,25 @@ export function ClientDetail({ clientId, pumpId, onBack }: ClientDetailProps) {
 
       {activeTab === 'invoices' && (
         <div>
-          <ClientInvoicesTab pumpId={pumpId} clientId={clientId} canIssueInvoices={canIssueInvoices} />
+          <ClientInvoicesTab pumpId={pumpId} clientId={clientId} canIssueInvoices={canIssueInvoices}
+            hasSubAccounts={client.isParent && childClients.length > 0} />
         </div>
       )}
+
+      {activeTab === 'followUp' && (isSubAccount ? (
+        <p className="ui-card-plain px-4 py-2.5 text-sm text-ink-3">
+          {client.parentClientName
+            ? t('collections:followUp.subAccountNamed', { name: client.parentClientName })
+            : t('collections:followUp.subAccount')}
+        </p>
+      ) : (
+        <ClientFollowUpTab pumpId={pumpId} clientId={clientId} clientName={client.name} phone={client.phone}
+          canRemind={canPerformAction('credit:record-payment', role)} canOverrideHold={canManageExtensions} />
+      ))}
+
+      {activeTab === 'statements' && <ClientStatementsTab pumpId={pumpId} clientId={clientId} />}
+
+      {activeTab === 'vehicles' && canManageVehicles && <ClientVehiclesTab pumpId={pumpId} clientId={clientId} />}
 
       {/* Transaction ledger */}
       {activeTab === 'ledger' && (

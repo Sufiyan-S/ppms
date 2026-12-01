@@ -77,7 +77,13 @@
     "regenerating": "दोबारा बन रही है…",
     "regenerate": "दोबारा बनाएँ",
     "openShifts_one": "{{count}} शिफ्ट अभी चालू है — इस शीट में सिर्फ़ बंद शिफ्ट हैं।",
-    "openShifts_other": "{{count}} शिफ्ट अभी चालू हैं — इस शीट में सिर्फ़ बंद शिफ्ट हैं।"
+    "openShifts_other": "{{count}} शिफ्ट अभी चालू हैं — इस शीट में सिर्फ़ बंद शिफ्ट हैं।",
+    "changes": {
+      "title": "शीट बनने के बाद के बदलाव",
+      "dipNet": "डिप लाभ/हानि",
+      "productProfit": "उत्पाद बिक्री का मुनाफ़ा",
+      "expenses": "खर्च"
+    }
   },
   "summary": {
     "title": "नकद और बिक्री का सारांश",
@@ -101,16 +107,20 @@
     "grossProfit": "सकल लाभ",
     "productSalesProfit": "उत्पाद बिक्री लाभ",
     "expenses": "खर्च",
+    "bankCharges": "MDR / बैंक शुल्क",
     "dipPl": "डिप लाभ/हानि",
     "netProfit": "शुद्ध लाभ",
-    "ownerOnly": "हिसाब का विवरण (लागत, लाभ, लाभ/हानि) सिर्फ़ मालिक और एडमिन देख सकते हैं।"
+    "dayNetProfit": "शुद्ध लाभ (बट्टे खाते में डाले कर्ज़ से पहले)",
+    "ownerOnly": "हिसाब का विवरण (लागत, लाभ, लाभ/हानि) सिर्फ़ मालिक और एडमिन देख सकते हैं।",
+    "chargebacks": "चार्जबैक और रिफ़ंड"
   },
   "fuel": {
     "title": "ईंधन का ब्योरा",
     "caption": "ईंधन का ब्योरा",
     "region": "ईंधन सारांश",
     "viewShifts": "{{fuel}} शिफ्ट देखें",
-    "shiftsLink": "शिफ्ट"
+    "shiftsLink": "शिफ्ट",
+    "deliveryShortage": "इनवॉइस से {{litres}} कम"
   },
   "shifts": {
     "title": "शिफ्ट का ब्योरा",
@@ -199,6 +209,9 @@
     "caption": "डिजिटल भुगतान सेटलमेंट",
     "settled": "सेटल",
     "recordedOnDate": "इस तारीख को दर्ज",
-    "recordedBy": "{{name}} द्वारा"
+    "recordedBy": "{{name}} द्वारा",
+    "chargesAndNet": "· शुल्क {{charges}} · शुद्ध {{net}}",
+    "bankChargesOnDate": "इन सेटलमेंट पर MDR / बैंक शुल्क:",
+    "chargebacksOnDate": "इस दिन के चार्जबैक और रिफ़ंड:"
   }
 }

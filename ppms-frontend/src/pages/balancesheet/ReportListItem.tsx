@@ -3,6 +3,7 @@ import { RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
 import { serverText } from '../../utils/serverText'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../store/authStore'
+import { canPerformAction } from '../../permissions/permissions'
 import type { BalanceSheetSummary } from '../../api/balanceSheetApi'
 import { StatusBadge } from '../../components/StatusBadge'
 import { MoneyText } from '../../components/AmountText'
@@ -18,7 +19,7 @@ interface ReportListItemProps {
 export function ReportListItem({ report, search, isSelected }: ReportListItemProps) {
   const { t } = useTranslation('balancesheet')
   const { user } = useAuthStore()
-  const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  const canViewCost = canPerformAction('cost:view', user?.role)
   const isDay = report.reportType === 'DAY'
   const discrepancyColor = report.cashDiscrepancy === 0
     ? 'text-ok'
@@ -48,7 +49,7 @@ export function ReportListItem({ report, search, isSelected }: ReportListItemPro
             ? t('list.balanced')
             : <span className="inline-flex items-center gap-0.5">{report.cashDiscrepancy < 0 ? <TrendingDown size={12} strokeWidth={2} /> : <TrendingUp size={12} strokeWidth={2} />}<MoneyText value={Math.abs(report.cashDiscrepancy)} /></span>}
         </p>
-        {isOwnerOrAdmin && <p className="text-xs text-ok"><MoneyText value={report.totalGrossProfit} /> {t('list.profitSuffix')}</p>}
+        {canViewCost && <p className="text-xs text-ok"><MoneyText value={report.totalGrossProfit} /> {t('list.profitSuffix')}</p>}
       </div>
     </Link>
   )

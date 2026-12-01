@@ -39,8 +39,14 @@ public interface BalanceSheetRepository extends JpaRepository<BalanceSheet, Long
     Optional<BalanceSheet> findFirstByPumpIdAndReportDateAndReportType(
             Long pumpId, LocalDate reportDate, BalanceSheetReportType reportType);
 
+    Optional<BalanceSheet> findFirstByPumpIdAndReportDateAndReportTypeOrderByGeneratedAtDesc(
+            Long pumpId, LocalDate reportDate, BalanceSheetReportType reportType);
+
     /** Count of SHIFT reports for this definition — used to compute revision numbers */
     long countByPumpIdAndReportDateAndShiftDefinitionId(Long pumpId, LocalDate reportDate, Long shiftDefinitionId);
+
+    List<BalanceSheet> findByPumpIdAndReportDateAndReportTypeAndStaleTrue(Long pumpId, LocalDate reportDate,
+                                                                         BalanceSheetReportType reportType);
 
     /** Count of DAY reports for this period — used to compute revision numbers */
     long countByPumpIdAndReportDateAndReportType(Long pumpId, LocalDate reportDate, BalanceSheetReportType reportType);

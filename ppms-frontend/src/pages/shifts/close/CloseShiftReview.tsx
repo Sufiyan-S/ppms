@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { LoadingButton } from '../../../components/LoadingButton'
@@ -18,6 +19,8 @@ export interface NozzleSaleLine {
 
 export interface PaymentSplit {
   cash: number
+  /** Confirmed drops already in the safe; cash is then what was in the bag. */
+  dropped: number
   upi: number
   card: number
   fleetCard: number
@@ -53,7 +56,8 @@ export function CloseShiftReview({
   const { t } = useTranslation(['shifts', 'common'])
   const discrepancyType = discrepancyTypeOf(diff)
   const paymentRows: Array<[string, number]> = [
-    [t('common:paymentMethods.CASH'), payments.cash],
+    ...(payments.dropped > 0 ? [[t('close.drops.droppedToSafe'), payments.dropped] as [string, number]] : []),
+    [payments.dropped > 0 ? t('close.review.cashInBag') : t('common:paymentMethods.CASH'), payments.cash],
     [t('common:paymentMethods.UPI'), payments.upi],
     [t('common:paymentMethods.CARD'), payments.card],
     [t('close.review.fleetCard'), payments.fleetCard],
@@ -106,16 +110,17 @@ export function CloseShiftReview({
         </dl>
       </section>
 
-      <section aria-labelledby="review-result-heading" className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
+      <section aria-labelledby="review-result-heading" className="divide-y divide-border rounded-card border border-border">
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
           <h3 id="review-result-heading" className="font-semibold">{t('close.review.result')}</h3>
           <DiscrepancyBadge type={discrepancyType} amount={Math.abs(diff)} />
         </div>
         {discrepancyType && discrepancyReason.trim() && (
-          <p className="text-ink-2">{t('close.review.reason', { reason: discrepancyReason.trim() })}</p>
+          <p className="px-3 py-2 text-ink-2">{t('close.review.reason', { reason: discrepancyReason.trim() })}</p>
         )}
         {discrepancyType && needsOwnerApproval(diff, escalationThreshold) && (
-          <p className="ui-alert ui-alert-warning">
+          <p className="flex items-start gap-1.5 px-3 py-2 text-warn">
+            <TriangleAlert size={14} strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0" />
             {t('close.review.needsApproval', { limit: fmt(escalationThreshold ?? 0) })}
           </p>
         )}

@@ -64,8 +64,15 @@ public class FuelDipEntry {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    /** When the fuel left the tank; places the drain between the day's dips in wet-stock reconciliation. */
+    @Column(name = "drained_at", nullable = false)
+    private OffsetDateTime drainedAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = OffsetDateTime.now();
+        if (drainedAt == null) {
+            drainedAt = createdAt;
+        }
     }
 }

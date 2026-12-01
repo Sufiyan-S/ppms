@@ -25,6 +25,8 @@ export interface ProductCardProps {
   product: AncillaryProduct
   isOwnerOrAdmin: boolean
   isManagerOrAbove: boolean
+  canViewCost: boolean
+  canRecordStockIn: boolean
   canSell: boolean
   onSell: () => void
   onStockIn: () => void
@@ -35,7 +37,7 @@ export interface ProductCardProps {
 
 /** One counter product: what it is, its price and margin, its stock, today's sales, and Sell, Stock in and a menu for the rest. */
 export function ProductCard({
-  pumpId, product, isOwnerOrAdmin, isManagerOrAbove, canSell, onSell, onStockIn, onShowLots, onSetPrice, onEditHsn,
+  pumpId, product, isOwnerOrAdmin, isManagerOrAbove, canViewCost, canRecordStockIn, canSell, onSell, onStockIn, onShowLots, onSetPrice, onEditHsn,
 }: ProductCardProps) {
   const { t } = useTranslation(['ancillary', 'common'])
   const qc = useQueryClient()
@@ -85,8 +87,8 @@ export function ProductCard({
         </div>
       </header>
 
-      <ProductPriceBlock product={product} title={title} canSeeCost={isManagerOrAbove} canSetPrice={isOwnerOrAdmin} onSetPrice={onSetPrice} />
-      <ProductStockBar product={product} canSeeCost={isManagerOrAbove} />
+      <ProductPriceBlock product={product} title={title} canSeeCost={canViewCost} canSetPrice={isOwnerOrAdmin} onSetPrice={onSetPrice} />
+      <ProductStockBar product={product} canSeeCost={canViewCost} />
       <ProductSoldToday product={product} />
 
       <footer className="mt-auto border-t border-border pt-3">
@@ -98,7 +100,7 @@ export function ProductCard({
               {t('products.sell')}
             </button>
           )}
-          {isManagerOrAbove ? (
+          {canRecordStockIn ? (
             <button type="button" onClick={onStockIn} disabled={!isActive} aria-label={t('products.stockInOf', { name: title })}
               title={t('products.stockInOf', { name: title })} aria-describedby={!isActive ? blockedReasonId : undefined}
               className={`${FOOTER_BUTTON} ui-btn-secondary ui-btn-compact ${canSell ? '' : 'flex-1'}`}>

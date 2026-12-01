@@ -7,13 +7,19 @@ import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
+import com.ppms.dayclose.ClosedDayGuard;
 import com.ppms.fuel.GlobalFuelPrice;
 import com.ppms.fuel.GlobalFuelPriceRepository;
+import com.ppms.pump.PumpLocation;
+import com.ppms.pump.PumpLocationRepository;
+import com.ppms.supplier.FuelSupplier;
+import com.ppms.supplier.SupplierService;
 import com.ppms.pump.TankStatus;
 import com.ppms.pump.UndergroundTank;
 import com.ppms.pump.UndergroundTankRepository;
 import com.ppms.report.BalanceSheetStalenessService;
 import com.ppms.report.StaleReasons;
+import com.ppms.shift.ShiftFuelDeductionService;
 import com.ppms.user.User;
 import com.ppms.user.UserRepository;
 import com.ppms.user.UserRole;
@@ -60,16 +66,28 @@ public class InventoryWorkflowService {
     private final TankLotConsumptionService tankLotConsumptionService;
     private final LotCostCorrectionService lotCostCorrectionService;
     private final BalanceSheetStalenessService balanceSheetStalenessService;
+    private final DeliveryReceiptService deliveryReceiptService;
+    private final ShortageClaimService shortageClaimService;
+    private final PumpLocationRepository pumpLocationRepository;
+    private final ClosedDayGuard closedDayGuard;
+    private final ShiftFuelDeductionService fuelDeductionService;
+    private final SupplierService supplierService;
 
     /**
-     * Records one tanker delivery: a TankerDelivery row, a FIFO InventoryLot, and the added tank stock.
+     * Records one tanker delivery: a TankerDelivery row, a FIFO InventoryLot, and the added tank stock. Stock and the
+     * lot take the litres the receipt check measured in the tank; the lot keeps the invoice value, so a short
+     * delivery costs more per litre until its claim is settled.
      */
     @Transactional
     public TankerDeliveryResponse recordDelivery(Long pumpId, RecordDeliveryRequest request, User currentUser) {
         UndergroundTank tank = tankRepository.findByIdForUpdate(request.getTankId())
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.TANK, "Tank not found"));
         assertTankUsable(tank, pumpId, "recording a delivery");
-        assertCapacity(tank, request.getQuantityDelivered());
+        requireNotAfterToday(request.getDeliveryDate());
+        closedDayGuard.requireOpen(pumpId, request.getDeliveryDate());
+        OffsetDateTime unloadedAt = unloadTimeOn(request.getDeliveryDate(), request.getUnloadedAt());
+        DeliveryReceiptService.MeasuredReceipt receipt = deliveryReceiptService.measure(tank, request.getReceiptCheck());
+        assertCapacity(tank, receipt);
 
         String invoiceRef = request.getInvoiceReference() != null ? request.getInvoiceReference().trim() : null;
         if (invoiceRef != null && !invoiceRef.isBlank()) {
@@ -81,23 +99,27 @@ public class InventoryWorkflowService {
         }
         BigDecimal costPrice = costPriceForDelivery(tank, request.getCostPricePerUnit(), currentUser);
         validateCostPriceAgainstSellingPrice(pumpId, tank, costPrice);
+        FuelSupplier supplier = supplierService.supplierForDelivery(pumpId, request.getSupplierId());
 
         TankerDelivery delivery = createDeliveryWithLot(pumpId, tank, request.getQuantityDelivered(),
-                costPrice, startOfBusinessDay(request.getDeliveryDate()), invoiceRef,
-                request.getBillTotal(), null, currentUser);
+                costPrice, startOfBusinessDay(request.getDeliveryDate()), unloadedAt, invoiceRef,
+                request.getBillTotal(), null, supplier, currentUser, receipt, findPump(pumpId));
+        markSheetsStaleForDelivery(pumpId, List.of(request.getDeliveryDate()), invoiceRef);
 
-        log.info("Tanker delivery recorded: pump={}, tank={}, fuel={}, qty={}L, invoice={}, by={}",
-                pumpId, tank.getId(), tank.getFuelType(),
-                request.getQuantityDelivered(), request.getInvoiceReference(), currentUser.getId());
+        log.info("Tanker delivery recorded: pump={}, tank={}, fuel={}, qty={}L, received={}L, check={}, invoice={}, by={}",
+                pumpId, tank.getId(), tank.getFuelType(), request.getQuantityDelivered(), delivery.getReceivedLitres(),
+                delivery.getCheckStatus(), request.getInvoiceReference(), currentUser.getId());
 
         auditService.log(pumpId, AuditAction.DELIVERY_RECORDED,
                 "TankerDelivery", delivery.getId().toString(),
                 "Delivery: " + tank.getFuelType() + " " + request.getQuantityDelivered() + "L to tank " +
                 tank.getTankIdentifier() + " at ₹" + costPrice + "/L, invoice=" +
-                request.getInvoiceReference(),
+                request.getInvoiceReference() + receiptSummary(delivery),
                 currentUser);
 
-        return responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName());
+        ShortageClaim claim = shortageClaimService.syncWithDelivery(delivery, tank, currentUser);
+        return responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName(), claim,
+                supplier != null ? supplier.getName() : null);
     }
 
     /**
@@ -106,7 +128,10 @@ public class InventoryWorkflowService {
      */
     @Transactional
     public List<TankerDeliveryResponse> recordBatchDelivery(Long pumpId, RecordBatchDeliveryRequest request, User currentUser) {
+        requireNotAfterToday(request.getDeliveryDate());
+        closedDayGuard.requireOpen(pumpId, request.getDeliveryDate());
         OffsetDateTime deliveryDateTime = startOfBusinessDay(request.getDeliveryDate());
+        OffsetDateTime unloadedAt = unloadTimeOn(request.getDeliveryDate(), request.getUnloadedAt());
         String invoiceRef = request.getInvoiceReference().trim();
 
         Set<Long> tankIds = new HashSet<>();
@@ -122,6 +147,8 @@ public class InventoryWorkflowService {
         Tanker tanker = request.getTankerId() != null ? findTankerMatchingQuantity(pumpId, request) : null;
 
         tankRepository.findAllByIdForUpdate(tankIds);
+        PumpLocation pump = findPump(pumpId);
+        FuelSupplier supplier = supplierService.supplierForDelivery(pumpId, request.getSupplierId());
 
         List<TankerDeliveryResponse> responses = new ArrayList<>();
         for (RecordBatchDeliveryRequest.LineItem item : request.getItems()) {
@@ -132,32 +159,44 @@ public class InventoryWorkflowService {
                 throw new ResourceNotFoundException(EntityType.TANK, "Tank " + item.getTankId() + " not found");
             }
             assertTankUsable(tank, pumpId, "recording a delivery");
-            assertCapacity(tank, item.getQuantityDelivered());
+            DeliveryReceiptService.MeasuredReceipt receipt = deliveryReceiptService.measure(tank, item.getReceiptCheck());
+            assertCapacity(tank, receipt);
             assertInvoiceNotRecorded(pumpId, invoiceRef, tank);
 
             BigDecimal costPrice = costPriceForDelivery(tank, item.getCostPricePerUnit(), currentUser);
             validateCostPriceAgainstSellingPrice(pumpId, tank, costPrice);
 
             TankerDelivery delivery = createDeliveryWithLot(pumpId, tank, item.getQuantityDelivered(), costPrice,
-                    deliveryDateTime, invoiceRef, request.getBillTotal(), tanker, currentUser);
+                    deliveryDateTime, unloadedAt, invoiceRef, request.getBillTotal(), tanker, supplier, currentUser, receipt, pump);
 
-            log.info("Batch delivery item recorded: pump={}, tank={}, fuel={}, qty={}L, invoice={}, by={}",
-                    pumpId, tank.getId(), tank.getFuelType(), delivery.getQuantityDelivered(), invoiceRef, currentUser.getId());
+            log.info("Batch delivery item recorded: pump={}, tank={}, fuel={}, qty={}L, received={}L, check={}, invoice={}, by={}",
+                    pumpId, tank.getId(), tank.getFuelType(), delivery.getQuantityDelivered(), delivery.getReceivedLitres(),
+                    delivery.getCheckStatus(), invoiceRef, currentUser.getId());
 
-            responses.add(responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName()));
+            ShortageClaim claim = shortageClaimService.syncWithDelivery(delivery, tank, currentUser);
+            responses.add(responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName(), claim,
+                    supplier != null ? supplier.getName() : null));
         }
+        markSheetsStaleForDelivery(pumpId, List.of(request.getDeliveryDate()), invoiceRef);
         return responses;
     }
 
     /**
      * Corrects a delivery and its lot, moving tank stock by the quantity change.
-     * The new quantity can never go below what shifts have already consumed from the lot.
+     * The new quantity can never go below what shifts have already consumed from the lot. A bill total sent is shared
+     * by every line of the invoice; one that differs from the lines' quantity × cost is kept and flagged as a warning.
      */
     @Transactional
     public TankerDeliveryResponse updateDelivery(Long pumpId, Long deliveryId, UpdateDeliveryRequest request, User currentUser) {
         TankerDelivery delivery = tankerDeliveryRepository.findById(deliveryId)
                 .filter(found -> found.getPumpId().equals(pumpId))
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.DELIVERY, "Delivery not found"));
+        requireNotAfterToday(request.getDeliveryDate());
+        List<LocalDate> deliveryDays = List.of(businessDayOf(delivery.getDeliveryDate()), request.getDeliveryDate());
+        closedDayGuard.requireOpen(pumpId, deliveryDays);
+        OffsetDateTime unloadedAt = request.getUnloadedAt() != null || !request.getDeliveryDate().equals(businessDayOf(delivery.getDeliveryDate()))
+                ? unloadTimeOn(request.getDeliveryDate(), request.getUnloadedAt())
+                : delivery.getUnloadedAt();
 
         UndergroundTank tank = tankRepository.findByIdForUpdate(delivery.getTankId())
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.TANK, "Tank not found"));
@@ -165,9 +204,10 @@ public class InventoryWorkflowService {
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.STOCK_LOT,
                         "Inventory lot not found for this delivery"));
 
+        boolean receiptChecked = delivery.getReceivedLitres() != null;
         BigDecimal consumed = lot.getOriginalQuantity().subtract(lot.getRemainingQuantity());
         BigDecimal newQty = request.getQuantityDelivered().setScale(3, RoundingMode.HALF_UP);
-        if (newQty.compareTo(consumed) < 0) {
+        if (!receiptChecked && newQty.compareTo(consumed) < 0) {
             throw new BusinessException(ErrorCodes.DELIVERY_QUANTITY_BELOW_CONSUMED,
                     Map.of("newQuantity", newQty.toPlainString(),
                            "consumedQuantity", consumed.setScale(3, RoundingMode.HALF_UP).toPlainString()),
@@ -180,8 +220,22 @@ public class InventoryWorkflowService {
         List<TankerDelivery> otherInvoiceLines = otherLinesOfInvoice(pumpId, delivery);
         assertInvoiceFreeForLines(pumpId, invoiceRef, delivery, otherInvoiceLines);
 
-        BigDecimal oldQty = lot.getOriginalQuantity();
-        BigDecimal deltaQty = newQty.subtract(oldQty);
+        if (currentUser.getRole() == UserRole.MANAGER && request.getCostPricePerUnit() != null) {
+            throw new AccessDeniedException("Only an owner or admin can change the fuel purchase cost.");
+        }
+        BigDecimal costPrice = request.getCostPricePerUnit() != null
+                ? request.getCostPricePerUnit()
+                : delivery.getCostPricePerUnit();
+        BigDecimal oldQty = delivery.getQuantityDelivered();
+        boolean invoiceFiguresChanged = newQty.compareTo(oldQty) != 0
+                || costPrice.compareTo(delivery.getCostPricePerUnit()) != 0;
+        if (invoiceFiguresChanged) {
+            shortageClaimService.assertDeliveryChangeable(delivery);
+        }
+
+        // A checked delivery's lot holds the litres measured in the tank, which an invoice correction does not change.
+        BigDecimal newLotQty = receiptChecked ? lot.getOriginalQuantity() : newQty;
+        BigDecimal deltaQty = newLotQty.subtract(lot.getOriginalQuantity());
         BigDecimal newStock = tank.getCurrentStock().add(deltaQty).setScale(3, RoundingMode.HALF_UP);
         if (newStock.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessException(ErrorCodes.DELIVERY_REDUCTION_MAKES_STOCK_NEGATIVE, Map.of(),
@@ -192,42 +246,64 @@ public class InventoryWorkflowService {
 
         OffsetDateTime newDeliveryDateTime = startOfBusinessDay(request.getDeliveryDate());
         assertDeliveryNotAfterFirstUse(lot, newDeliveryDateTime);
-        if (currentUser.getRole() == UserRole.MANAGER && request.getCostPricePerUnit() != null) {
-            throw new AccessDeniedException("Only an owner or admin can change the fuel purchase cost.");
-        }
-        BigDecimal costPrice = request.getCostPricePerUnit() != null
-                ? request.getCostPricePerUnit()
-                : delivery.getCostPricePerUnit();
 
-        BigDecimal oldCostPrice = lot.getCostPricePerUnit();
+        BigDecimal oldLotCost = lot.getCostPricePerUnit();
+        BigDecimal newLotCost = lotCostAfterCorrection(invoiceFiguresChanged, receiptChecked, oldLotCost, newQty, costPrice,
+                delivery.getReceivedLitres());
         BigDecimal newRemaining = lot.getRemainingQuantity().add(deltaQty).setScale(3, RoundingMode.HALF_UP);
-        lot.setOriginalQuantity(newQty);
+        lot.setOriginalQuantity(newLotQty);
         lot.setRemainingQuantity(newRemaining);
         lot.setStatus(newRemaining.compareTo(BigDecimal.ZERO) > 0 ? LotStatus.ACTIVE : LotStatus.EXHAUSTED);
-        lot.setCostPricePerUnit(costPrice);
+        lot.setCostPricePerUnit(newLotCost);
         lot.setDeliveryDate(newDeliveryDateTime);
         inventoryLotRepository.save(lot);
 
         delivery.setQuantityDelivered(newQty);
         delivery.setCostPricePerUnit(costPrice);
         delivery.setDeliveryDate(newDeliveryDateTime);
+        delivery.setUnloadedAt(unloadedAt);
         delivery.setInvoiceReference(invoiceRef);
+        BigDecimal billTotal = request.getBillTotal() != null
+                ? request.getBillTotal().setScale(2, RoundingMode.HALF_UP)
+                : delivery.getBillTotal();
+        delivery.setBillTotal(billTotal);
+        if (receiptChecked) {
+            deliveryReceiptService.compareWithInvoice(delivery);
+        }
         delivery = tankerDeliveryRepository.save(delivery);
-        moveOtherInvoiceLines(otherInvoiceLines, invoiceRef, newDeliveryDateTime);
-        if (costPrice.compareTo(oldCostPrice) != 0) {
-            lotCostCorrectionService.recostConsumedFuel(pumpId, lot, oldCostPrice, costPrice, delivery, currentUser);
+        moveOtherInvoiceLines(otherInvoiceLines, invoiceRef, newDeliveryDateTime, unloadedAt, billTotal);
+        markSheetsStaleForDelivery(pumpId, deliveryDays.stream().distinct().toList(), invoiceRef);
+        if (newLotCost.compareTo(oldLotCost) != 0) {
+            lotCostCorrectionService.recostConsumedFuel(pumpId, lot, oldLotCost, newLotCost, delivery, currentUser);
         }
 
-        log.info("Delivery updated: pump={}, delivery={}, fuel={}, oldQty={}L, newQty={}L, invoice={}, by={}",
-                pumpId, deliveryId, delivery.getFuelType(), oldQty, newQty, invoiceRef, currentUser.getId());
+        log.info("Delivery updated: pump={}, delivery={}, fuel={}, oldQty={}L, newQty={}L, check={}, invoice={}, by={}",
+                pumpId, deliveryId, delivery.getFuelType(), oldQty, newQty, delivery.getCheckStatus(), invoiceRef,
+                currentUser.getId());
 
         auditService.log(pumpId, AuditAction.DELIVERY_UPDATED,
                 "TankerDelivery", delivery.getId().toString(),
                 "Delivery updated: " + delivery.getFuelType() + " qty " + oldQty + "→" + newQty + "L, " +
-                "cost ₹" + costPrice + "/L, invoice=" + invoiceRef,
+                "cost ₹" + costPrice + "/L, invoice=" + invoiceRef + receiptSummary(delivery),
                 currentUser);
 
-        return responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName());
+        ShortageClaim claim = receiptChecked ? shortageClaimService.syncWithDelivery(delivery, tank, currentUser) : null;
+        TankerDeliveryResponse response = responseAssembler.toDeliveryResponse(delivery, tank, currentUser.getFullName(), claim,
+                supplierService.supplierNameOf(delivery.getSupplierId()));
+        response.setBillTotalDiffersFromLines(billTotalDiffersFromLines(billTotal, delivery, otherInvoiceLines));
+        return response;
+    }
+
+    private static boolean billTotalDiffersFromLines(BigDecimal billTotal, TankerDelivery delivery,
+                                                     List<TankerDelivery> otherInvoiceLines) {
+        if (billTotal == null) {
+            return false;
+        }
+        BigDecimal linesTotal = delivery.getQuantityDelivered().multiply(delivery.getCostPricePerUnit());
+        for (TankerDelivery line : otherInvoiceLines) {
+            linesTotal = linesTotal.add(line.getQuantityDelivered().multiply(line.getCostPricePerUnit()));
+        }
+        return linesTotal.setScale(2, RoundingMode.HALF_UP).compareTo(billTotal) != 0;
     }
 
     /**
@@ -250,6 +326,8 @@ public class InventoryWorkflowService {
                     "reload the delivery history and try again.");
         }
         List<TankerDelivery> toDelete = tankerDeliveryRepository.findByPumpIdAndInvoiceReference(pumpId, invoiceRef);
+        List<LocalDate> deliveryDays = toDelete.stream().map(delivery -> businessDayOf(delivery.getDeliveryDate())).distinct().toList();
+        closedDayGuard.requireOpen(pumpId, deliveryDays);
         tankRepository.findAllByIdForUpdate(toDelete.stream().map(TankerDelivery::getTankId).toList());
 
         List<InventoryLot> lots = new ArrayList<>();
@@ -263,6 +341,7 @@ public class InventoryWorkflowService {
                         "This invoice cannot be deleted — fuel from it has already been consumed in a shift. " +
                         "Use Edit to correct quantities instead.");
             }
+            shortageClaimService.assertDeliveryChangeable(delivery);
             lots.add(lot);
         }
 
@@ -275,16 +354,17 @@ public class InventoryWorkflowService {
                             "Tank not found: " + delivery.getTankId()));
 
             tank.setCurrentStock(tank.getCurrentStock()
-                    .subtract(delivery.getQuantityDelivered())
+                    .subtract(delivery.litresAddedToTank())
                     .setScale(3, RoundingMode.HALF_UP));
             tankRepository.save(tank);
 
+            shortageClaimService.withdrawForDeletedDelivery(delivery, currentUser);
             inventoryLotRepository.delete(lots.get(i));
             tankerDeliveryRepository.delete(delivery);
 
-            totalQty = totalQty.add(delivery.getQuantityDelivered());
+            totalQty = totalQty.add(delivery.litresAddedToTank());
             detail.append(tank.getTankIdentifier()).append(" -")
-                  .append(delivery.getQuantityDelivered().setScale(3, RoundingMode.HALF_UP)).append("L ")
+                  .append(delivery.litresAddedToTank().setScale(3, RoundingMode.HALF_UP)).append("L ")
                   .append(delivery.getFuelType()).append(", ");
         }
         detail.append("Total: -").append(totalQty.setScale(3, RoundingMode.HALF_UP)).append("L");
@@ -294,6 +374,7 @@ public class InventoryWorkflowService {
                 toDelete.stream().map(d -> d.getId().toString()).collect(Collectors.joining(",")),
                 currentUser.getId());
 
+        markSheetsStaleForDelivery(pumpId, deliveryDays, invoiceRef);
         auditService.log(pumpId, AuditAction.DELIVERY_DELETED, "TankerDelivery", invoiceRef, detail.toString(), currentUser);
     }
 
@@ -301,7 +382,8 @@ public class InventoryWorkflowService {
      * Records a physical dip measurement for today. The measurement is ground truth: the tank and its lot ledger
      * move by the variance at once. Fuel already sold on shifts still open has not left stock yet, so it is taken
      * off the expected stock first, from the meter readings entered with the check. Above-tolerance variances are
-     * flagged for review.
+     * flagged for review. Shortfalls of shifts closed before the check are cleared, since the measured stock already
+     * reflects them.
      */
     @Transactional
     public DipCheckResponse recordDipCheck(Long pumpId, RecordDipCheckRequest request, User currentUser) {
@@ -309,6 +391,15 @@ public class InventoryWorkflowService {
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.TANK, "Tank not found"));
         assertTankUsable(tank, pumpId, "recording a DIP check");
         assertCheckedToday(request.getCheckedAt());
+        closedDayGuard.requireTodayOpen(pumpId);
+        BigDecimal measured = request.getMeasuredQuantity().setScale(3, RoundingMode.HALF_UP);
+        if (tank.getCapacity() != null && measured.compareTo(tank.getCapacity()) > 0) {
+            throw new BusinessException(ErrorCodes.DIP_ABOVE_TANK_CAPACITY,
+                    Map.of("measured", measured.toPlainString(), "tankIdentifier", tank.getTankIdentifier(),
+                            "capacity", tank.getCapacity().setScale(3, RoundingMode.HALF_UP).toPlainString()),
+                    "The measured " + measured.toPlainString() + " L is more than tank '" + tank.getTankIdentifier()
+                            + "' can hold (" + tank.getCapacity().setScale(3, RoundingMode.HALF_UP) + " L). Check the dip.");
+        }
 
         if (currentStockOf(tank).compareTo(BigDecimal.ZERO) == 0 && !tankerDeliveryRepository.existsByTankId(tank.getId())) {
             throw new BusinessException(ErrorCodes.TANK_HAS_NO_DELIVERY,
@@ -322,7 +413,6 @@ public class InventoryWorkflowService {
                 .map(DipCheckNozzleReading::getUnitsSold)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal systemStockNow = currentStockOf(tank).subtract(soldOnOpenShifts).setScale(3, RoundingMode.HALF_UP);
-        BigDecimal measured = request.getMeasuredQuantity().setScale(3, RoundingMode.HALF_UP);
         BigDecimal variance = measured.subtract(systemStockNow);
         OffsetDateTime checkedAt = businessClock.now();
 
@@ -356,6 +446,7 @@ public class InventoryWorkflowService {
         tankRepository.save(tank);
 
         applyDipAdjustment(pumpId, tank, check, variance, checkedAt);
+        fuelDeductionService.clearShortfallsClosedBefore(tank.getId(), checkedAt);
         balanceSheetStalenessService.markAllSheetsStale(pumpId, List.of(businessClock.today()),
                 StaleReasons.dipCheckRecorded(tank.getTankIdentifier()));
 
@@ -456,39 +547,76 @@ public class InventoryWorkflowService {
 
     private TankerDelivery createDeliveryWithLot(Long pumpId, UndergroundTank tank, BigDecimal quantity,
                                                  BigDecimal costPrice, OffsetDateTime deliveryDateTime,
-                                                 String invoiceRef, BigDecimal billTotal, Tanker tanker,
-                                                 User currentUser) {
+                                                 OffsetDateTime unloadedAt, String invoiceRef, BigDecimal billTotal, Tanker tanker,
+                                                 FuelSupplier supplier, User currentUser,
+                                                 DeliveryReceiptService.MeasuredReceipt receipt,
+                                                 PumpLocation pump) {
         BigDecimal qty = quantity.setScale(3, RoundingMode.HALF_UP);
-        TankerDelivery delivery = tankerDeliveryRepository.save(TankerDelivery.builder()
+        TankerDelivery delivery = TankerDelivery.builder()
                 .pumpId(pumpId)
                 .tankId(tank.getId())
+                .supplierId(supplier != null ? supplier.getId() : null)
                 .fuelType(tank.getFuelType())
                 .quantityDelivered(qty)
                 .costPricePerUnit(costPrice)
                 .deliveryDate(deliveryDateTime)
+                .unloadedAt(unloadedAt)
                 .invoiceReference(invoiceRef)
                 .billTotal(billTotal != null ? billTotal.setScale(2, RoundingMode.HALF_UP) : null)
                 .tankerId(tanker != null ? tanker.getId() : null)
                 .tankerName(tanker != null ? tanker.getName() : null)
                 .loggedByUserId(currentUser.getId())
-                .build());
+                .build();
+        deliveryReceiptService.applyTo(delivery, receipt, pump);
+        delivery = tankerDeliveryRepository.save(delivery);
+        deliveryReceiptService.saveReadings(delivery, receipt);
 
-        inventoryLotRepository.save(InventoryLot.builder()
+        BigDecimal received = delivery.getReceivedLitres();
+        InventoryLot lot = inventoryLotRepository.save(InventoryLot.builder()
                 .tankerDeliveryId(delivery.getId())
                 .tankId(tank.getId())
                 .fuelType(tank.getFuelType())
                 .pumpId(pumpId)
-                .originalQuantity(qty)
-                .remainingQuantity(qty)
-                .costPricePerUnit(costPrice)
+                .originalQuantity(received)
+                .remainingQuantity(received)
+                .costPricePerUnit(ReceiptCheckCalculator.costPerReceivedLitre(qty.multiply(costPrice), received))
                 .deliveryDate(deliveryDateTime)
                 .isDipAdjustment(false)
                 .status(LotStatus.ACTIVE)
                 .build());
 
-        tank.setCurrentStock(currentStockOf(tank).add(qty).setScale(3, RoundingMode.HALF_UP));
+        tank.setCurrentStock(currentStockOf(tank).add(received).setScale(3, RoundingMode.HALF_UP));
         tankRepository.save(tank);
+        fuelDeductionService.coverShortfallsFromDelivery(tank.getId(), lot);
         return delivery;
+    }
+
+    /**
+     * A checked delivery's lot carries the invoice value over the litres received; it is only recomputed when the
+     * invoice quantity or cost changes, so a settled claim's lower cost is kept.
+     */
+    private static BigDecimal lotCostAfterCorrection(boolean invoiceFiguresChanged, boolean receiptChecked,
+                                                     BigDecimal currentLotCost, BigDecimal invoiceQty,
+                                                     BigDecimal costPrice, BigDecimal receivedLitres) {
+        if (!invoiceFiguresChanged) {
+            return currentLotCost;
+        }
+        return receiptChecked
+                ? ReceiptCheckCalculator.costPerReceivedLitre(invoiceQty.multiply(costPrice), receivedLitres)
+                : costPrice;
+    }
+
+    private static String receiptSummary(TankerDelivery delivery) {
+        if (delivery.getReceivedLitres() == null) {
+            return "";
+        }
+        return ", received " + delivery.getReceivedLitres() + "L (" + delivery.getCheckStatus()
+                + (delivery.isDensityFlagged() ? ", density flagged" : "") + ")";
+    }
+
+    private PumpLocation findPump(Long pumpId) {
+        return pumpLocationRepository.findById(pumpId)
+                .orElseThrow(() -> new ResourceNotFoundException(EntityType.PUMP, "Pump not found"));
     }
 
     private Tanker findTankerMatchingQuantity(Long pumpId, RecordBatchDeliveryRequest request) {
@@ -527,22 +655,47 @@ public class InventoryWorkflowService {
         }
     }
 
-    /** Rejects a delivery that would overflow the tank's physical capacity, a common data-entry mistake. */
-    private void assertCapacity(UndergroundTank tank, BigDecimal quantity) {
-        BigDecimal currentStock = currentStockOf(tank);
-        BigDecimal availableCapacity = tank.getCapacity().subtract(currentStock).setScale(3, RoundingMode.HALF_UP);
-        if (quantity.compareTo(availableCapacity) > 0) {
-            throw new BusinessException(ErrorCodes.DELIVERY_OVERFLOWS_TANK,
+    /**
+     * The dip after unloading is what the tank physically holds, so it, not the book stock plus the litres received,
+     * must fit the tank's capacity.
+     */
+    private void assertCapacity(UndergroundTank tank, DeliveryReceiptService.MeasuredReceipt receipt) {
+        BigDecimal dipAfter = receipt.dipAfterLitres();
+        BigDecimal capacity = tank.getCapacity().setScale(3, RoundingMode.HALF_UP);
+        if (dipAfter.compareTo(capacity) > 0) {
+            throw new BusinessException(ErrorCodes.DIP_AFTER_ABOVE_TANK_CAPACITY,
                     Map.of("tankIdentifier", tank.getTankIdentifier(),
-                           "availableCapacity", availableCapacity.toPlainString(),
-                           "capacity", tank.getCapacity().setScale(3, RoundingMode.HALF_UP).toPlainString(),
-                           "currentStock", currentStock.setScale(3, RoundingMode.HALF_UP).toPlainString(),
-                           "quantity", quantity.setScale(3, RoundingMode.HALF_UP).toPlainString()),
-                    "Tank '" + tank.getTankIdentifier() + "' has only " + availableCapacity + "L of available capacity " +
-                    "(capacity: " + tank.getCapacity().setScale(3, RoundingMode.HALF_UP) + "L, current stock: " +
-                    currentStock.setScale(3, RoundingMode.HALF_UP) + "L). " +
-                    "Delivery of " + quantity.setScale(3, RoundingMode.HALF_UP) + "L would overflow the tank.");
+                           "dipAfter", dipAfter.setScale(3, RoundingMode.HALF_UP).toPlainString(),
+                           "capacity", capacity.toPlainString()),
+                    "The dip after unloading, " + dipAfter.setScale(3, RoundingMode.HALF_UP) + " L, is more than tank '"
+                            + tank.getTankIdentifier() + "' can hold (" + capacity + " L). Check the dip.");
         }
+    }
+
+    private void requireNotAfterToday(LocalDate deliveryDate) {
+        LocalDate today = businessClock.today();
+        if (deliveryDate.isAfter(today)) {
+            throw new BusinessException(ErrorCodes.DELIVERY_DATE_IN_FUTURE,
+                    Map.of("today", today.toString(), "deliveryDate", deliveryDate.toString()),
+                    "A delivery cannot be dated after today (" + today + "); " + deliveryDate + " has not happened yet.");
+        }
+    }
+
+    /**
+     * The unload time given, which must fall on the delivery date and not be later than now; without one, now for a
+     * delivery dated today and the start of the day for an earlier one.
+     */
+    private OffsetDateTime unloadTimeOn(LocalDate deliveryDate, OffsetDateTime requested) {
+        OffsetDateTime now = businessClock.now();
+        if (requested == null) {
+            return deliveryDate.equals(businessClock.today()) ? now : startOfBusinessDay(deliveryDate);
+        }
+        if (!businessDayOf(requested).equals(deliveryDate) || requested.isAfter(now)) {
+            throw new BusinessException(ErrorCodes.DELIVERY_UNLOAD_TIME_OUTSIDE_DAY,
+                    Map.of("deliveryDate", deliveryDate.toString()),
+                    "The unload time must fall on the delivery date " + deliveryDate + " and cannot be later than now.");
+        }
+        return requested;
     }
 
     /** Lines of a batch invoice share its reference and date, so an edit to either moves the whole invoice. */
@@ -573,7 +726,8 @@ public class InventoryWorkflowService {
         }
     }
 
-    private void moveOtherInvoiceLines(List<TankerDelivery> otherInvoiceLines, String invoiceRef, OffsetDateTime deliveryDateTime) {
+    private void moveOtherInvoiceLines(List<TankerDelivery> otherInvoiceLines, String invoiceRef, OffsetDateTime deliveryDateTime,
+                                       OffsetDateTime unloadedAt, BigDecimal billTotal) {
         for (TankerDelivery line : otherInvoiceLines) {
             InventoryLot lineLot = inventoryLotRepository.findByTankerDeliveryId(line.getId())
                     .orElseThrow(() -> new ResourceNotFoundException(EntityType.STOCK_LOT,
@@ -583,6 +737,8 @@ public class InventoryWorkflowService {
             inventoryLotRepository.save(lineLot);
             line.setInvoiceReference(invoiceRef);
             line.setDeliveryDate(deliveryDateTime);
+            line.setUnloadedAt(unloadedAt);
+            line.setBillTotal(billTotal);
             tankerDeliveryRepository.save(line);
         }
     }
@@ -669,6 +825,15 @@ public class InventoryWorkflowService {
                     "A DIP check can only be recorded for today (" + today + "). A check dated " + checkedOn +
                     " would overwrite today's tank stock with an older measurement.");
         }
+    }
+
+    /** Deliveries feed every sheet of their day: litres delivered, stock and purchase cost. */
+    private void markSheetsStaleForDelivery(Long pumpId, List<LocalDate> deliveryDays, String invoiceRef) {
+        balanceSheetStalenessService.markAllSheetsStale(pumpId, deliveryDays, StaleReasons.deliveryChanged(invoiceRef));
+    }
+
+    private LocalDate businessDayOf(OffsetDateTime moment) {
+        return moment.atZoneSameInstant(businessClock.zone()).toLocalDate();
     }
 
     private OffsetDateTime startOfBusinessDay(LocalDate date) {

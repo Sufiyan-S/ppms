@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.List;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class BalanceSheetDetailResponse {
 
     private Long     id;
@@ -68,11 +68,23 @@ public class BalanceSheetDetailResponse {
      * totalDipNetAmount is signed: negative reduces profit (losses), positive increases it (gains).
      */
     private BigDecimal totalNetProfit;
+    /** MDR and GST on MDR of settlements that reached the bank on the report date; subtracted in net profit. */
+    private BigDecimal totalBankChargesAmount;
+    /** Chargebacks and refunds taken on the report date; subtracted in net profit. */
+    private BigDecimal totalChargebacksAmount;
     /**
      * True when the dip, product-sales or expense line items listed below no longer add up to the totals
      * stored at generation (e.g. an expense approved later). Net profit always uses the stored totals.
      */
     private boolean linesChangedSinceGenerated;
+
+    /**
+     * Live line items minus the total stored at generation, so the sheet shows how far each moved since then.
+     * Net profit keeps the stored totals until the sheet is regenerated.
+     */
+    private BigDecimal dipNetChangeSinceGenerated;
+    private BigDecimal productSalesProfitChangeSinceGenerated;
+    private BigDecimal expensesChangeSinceGenerated;
 
     // ── Detail lines ──────────────────────────────────────────────────────────
     private List<BsFuelLineResponse>        fuelLines;
@@ -110,19 +122,41 @@ public class BalanceSheetDetailResponse {
      */
     private SettlementSummary settlementSummary;
 
+    /** Sales and cash stay; purchase cost, the profit worked out from it, and dip money are left out. */
+    public BalanceSheetDetailResponse withoutCost() {
+        return toBuilder()
+                .totalCostOfGoods(null)
+                .totalGrossProfit(null)
+                .totalDipNetAmount(null)
+                .totalNetProfit(null)
+                .dipNetChangeSinceGenerated(null)
+                .productSalesProfitChangeSinceGenerated(null)
+                .fuelLines(fuelLines == null ? null : fuelLines.stream().map(BsFuelLineResponse::withoutCost).toList())
+                .dipPlEntries(dipPlEntries == null ? null : dipPlEntries.stream().map(DipPlLineResponse::withoutCost).toList())
+                .productSales(productSales == null ? null : productSales.withoutCost())
+                .build();
+    }
+
     // ── Nested: ancillary product sales summary ────────────────────────────────
 
     @Data
-    @Builder
+    @Builder(toBuilder = true)
     public static class ProductSalesSummary {
         private java.math.BigDecimal totalRevenue;
         private java.math.BigDecimal totalCogs;
         private java.math.BigDecimal grossProfit;
         private java.util.List<ProductLine> productLines;
+
+        ProductSalesSummary withoutCost() {
+            return toBuilder().totalCogs(null).grossProfit(null)
+                    .productLines(productLines == null ? null : productLines.stream()
+                            .map(line -> line.toBuilder().cogs(null).build()).toList())
+                    .build();
+        }
     }
 
     @Data
-    @Builder
+    @Builder(toBuilder = true)
     public static class ProductLine {
         private Long   productId;
         private String productName;
@@ -167,8 +201,24 @@ public class BalanceSheetDetailResponse {
         private java.math.BigDecimal walletUpiPending;
         private java.math.BigDecimal walletCardPending;
         private java.math.BigDecimal walletFleetCardPending;
+        /** MDR and GST on MDR of the settlements that reached the bank on the report date. */
+        private java.math.BigDecimal bankChargesOnDate;
+        /** Chargebacks and refunds the bank took on the report date. */
+        private java.math.BigDecimal chargebacksOnDate;
+        private java.util.List<ChargebackLine> chargebackLines;
         /** Individual settlement entries recorded for the report date — for drill-down. */
         private java.util.List<SettlementLine> settlementsOnDate;
+    }
+
+    @Data
+    @Builder
+    public static class ChargebackLine {
+        private Long   id;
+        private String kind;
+        private String paymentType;
+        private java.math.BigDecimal amount;
+        private String reference;
+        private String reason;
     }
 
     @Data
@@ -177,6 +227,10 @@ public class BalanceSheetDetailResponse {
         private Long   id;
         private String paymentType;
         private java.math.BigDecimal amountReceived;
+        private java.math.BigDecimal grossAmount;
+        private java.math.BigDecimal mdrAmount;
+        private java.math.BigDecimal gstOnMdrAmount;
+        private java.math.BigDecimal netAmount;
         private String notes;
         private String recordedByUserName;
         private java.time.OffsetDateTime createdAt;

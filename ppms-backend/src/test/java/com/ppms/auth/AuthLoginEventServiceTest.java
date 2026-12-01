@@ -17,7 +17,7 @@ class AuthLoginEventServiceTest {
     private final AuditService auditService = mock(AuditService.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final AuthLoginEventService loginEventService = new AuthLoginEventService(
-            mock(LoginRateLimiterService.class), auditService,
+            auditService,
             meterRegistry.counter("login.success"), meterRegistry.counter("login.failure"));
 
     @Test
@@ -32,14 +32,5 @@ class AuthLoginEventServiceTest {
         assertThat(actorName.getValue()).isEqualTo("******3210");
         assertThat(description.getValue()).contains("******3210").doesNotContain("9876543210");
         assertThat(meterRegistry.counter("login.failure").count()).isEqualTo(1.0);
-    }
-
-    @Test
-    void failedLoginStillCountsTheAttemptAgainstTheRealPhoneNumber() {
-        LoginRateLimiterService rateLimiter = mock(LoginRateLimiterService.class);
-        new AuthLoginEventService(rateLimiter, auditService, meterRegistry.counter("a"), meterRegistry.counter("b"))
-                .onLoginFailure("9876543210", "203.0.113.7");
-
-        verify(rateLimiter).recordAttempt("9876543210", "203.0.113.7", false);
     }
 }

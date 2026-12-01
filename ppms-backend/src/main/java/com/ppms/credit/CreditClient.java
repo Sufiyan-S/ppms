@@ -7,6 +7,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
@@ -38,10 +39,14 @@ public class CreditClient {
     @Column(name = "notes")
     private String notes;
 
-    // Maximum outstanding balance allowed; 0 means no limit enforced
+    /** Highest outstanding balance the group may owe; 0 allows no credit unless unlimitedCredit is set. */
     @Column(name = "credit_limit", nullable = false)
     @Builder.Default
     private BigDecimal creditLimit = BigDecimal.ZERO;
+
+    @Column(name = "unlimited_credit", nullable = false)
+    @Builder.Default
+    private boolean unlimitedCredit = false;
 
     /**
      * Billing cycle: how often the customer is billed and overdue status is assessed.
@@ -104,12 +109,44 @@ public class CreditClient {
     @Column(name = "billing_address")
     private String billingAddress;
 
+    /** Read from the parent for a sub-account: the whole group follows one check. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vehicle_check", nullable = false)
+    @Builder.Default
+    private VehicleCheckMode vehicleCheck = VehicleCheckMode.OFF;
+
     @JsonIgnore
     @Column(name = "portal_pin_hash")
     private String portalPinHash;
 
+    /** Null for a PIN set before PIN strength was kept, until the client next uses it. */
+    @Column(name = "portal_pin_weak")
+    private Boolean portalPinWeak;
+
+    /** Set when an owner closed the account; a closed account is inactive and keeps its history. */
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
+
+    @Column(name = "closed_by")
+    private Long closedBy;
+
+    @Column(name = "close_reason")
+    private String closeReason;
+
+    /** Set on a duplicate whose records were all moved to this other client. */
+    @Column(name = "merged_into_client_id")
+    private Long mergedIntoClientId;
+
+    /** First day of a bad-debt write-off: no interest from it, and the account is no longer chased as overdue. */
+    @Column(name = "written_off_on")
+    private LocalDate writtenOffOn;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    public boolean isClosed() {
+        return closedAt != null;
+    }
 
     @PrePersist
     protected void onCreate() {

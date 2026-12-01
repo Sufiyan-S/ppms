@@ -34,6 +34,11 @@ public class DipCheckNozzleReading {
     @Column(name = "meter_reading", nullable = false)
     private BigDecimal meterReading;
 
+    /** Meter litres less the test litres poured back since the shift opened. */
     @Column(name = "units_sold", nullable = false)
     private BigDecimal unitsSold;
+
+    @Column(name = "test_litres", nullable = false)
+    @Builder.Default
+    private BigDecimal testLitres = BigDecimal.ZERO;
 }

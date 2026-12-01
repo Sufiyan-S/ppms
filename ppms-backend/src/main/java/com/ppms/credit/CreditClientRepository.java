@@ -25,8 +25,8 @@ public interface CreditClientRepository extends JpaRepository<CreditClient, Long
     // Sub-account uniqueness check: name must be unique per parent
     boolean existsByParentClientIdAndNameIgnoreCase(Long parentClientId, String name);
 
-    // Used by ShiftService to resolve client_id by name at shift close
-    Optional<CreditClient> findByPumpIdAndName(Long pumpId, String name);
+    // Resolves a credit entry given by name only; sub-account names repeat across groups, so only main accounts match
+    List<CreditClient> findByPumpIdAndNameAndParentClientIdIsNull(Long pumpId, String name);
 
     /**
      * Fetches a client with a PESSIMISTIC WRITE lock (SELECT FOR UPDATE).
@@ -57,7 +57,28 @@ public interface CreditClientRepository extends JpaRepository<CreditClient, Long
     List<CreditClient> findByPumpIdAndParentClientIdIsNullOrderByNameAsc(Long pumpId);
 
 
-    List<CreditClient> findAllByPumpIdAndPhoneAndIsActiveTrue(Long pumpId, String phone);
+    /** An inactive client may still look up what it owes and pay it; a closed or merged one may not. */
+    List<CreditClient> findAllByPumpIdAndPhoneAndClosedAtIsNull(Long pumpId, String phone);
+
+    /**
+     * Deposits, adjustments, disputes, vehicles, promises, reminders, statements, invoices, blocked-credit exceptions,
+     * payment reversals, GST credit notes or clients merged into it: any of these keeps the client from being deleted.
+     */
+    @Query(value = """
+            SELECT EXISTS (SELECT 1 FROM credit_deposits WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_adjustments WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_disputes WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM client_vehicles WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_payment_promises WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_reminders WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_monthly_statements WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_invoices WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_close_exceptions WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_payment_reversals WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM gst_credit_notes WHERE client_id = :clientId)
+                OR EXISTS (SELECT 1 FROM credit_clients WHERE merged_into_client_id = :clientId)
+            """, nativeQuery = true)
+    boolean hasDeskOrCollectionRecords(@Param("clientId") Long clientId);
 
     // Pump-wide phone lookup — used for root client creation (no group yet, any match is a conflict)
     boolean existsByPumpIdAndPhone(Long pumpId, String phone);

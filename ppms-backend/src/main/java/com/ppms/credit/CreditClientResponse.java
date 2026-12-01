@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 @Data
@@ -15,6 +16,8 @@ public class CreditClientResponse {
     private String phone;
     private String notes;
     private BigDecimal creditLimit;
+    // When true the account has no credit limit; otherwise creditLimit applies, and 0 allows no credit
+    private Boolean unlimited;
     // Total credit sales + interest charges minus total payments — computed on the fly
     private BigDecimal outstandingBalance;
     // Unpaid portion of applied interest charges (interest-first allocation). Subset of outstandingBalance.
@@ -37,6 +40,17 @@ public class CreditClientResponse {
     /** False when the client has been soft-disabled by an Owner/Admin. */
     private Boolean isActive;
     private Boolean hasPortalPin;
+    // The PIN is shorter than six digits or easy to guess; the owner should set a new one
+    private Boolean weakPortalPin;
     private String gstin;
     private String billingAddress;
+    // What the account has paid ahead of its bills (a main account only); new bills use it up first
+    private BigDecimal advance;
+    // Security deposit held; never part of the outstanding balance until an owner applies it
+    private BigDecimal depositHeld;
+    private OffsetDateTime closedAt;
+    private String closeReason;
+    private Long mergedIntoClientId;
+    // First day of a bad-debt write-off; null when never written off
+    private LocalDate writtenOffOn;
 }

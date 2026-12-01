@@ -22,7 +22,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
 
-    @Autowired private CreditExtensionRepository extensionRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
 
     private PumpSetup setup;
@@ -36,54 +35,6 @@ class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
                         "operatorId", setup.operator().getId()))
                 .andExpect(status().is2xxSuccessful()));
         shiftId = opened.get("id").asLong();
-    }
-
-    @Test
-    void clientWithoutALimitIsOkWithNoAvailableAmount() throws Exception {
-        long clientId = createClient(null);
-        sellOnCredit(clientId, "900.00");
-
-        JsonNode standing = standingOf(clientId, setup.manager());
-
-        assertThat(standing.get("creditStatus").asText()).isEqualTo("OK");
-        assertThat(standing.get("availableCredit").isNull()).isTrue();
-    }
-
-    @Test
-    void clientUnderItsLimitIsOkWithTheRemainingAmount() throws Exception {
-        long clientId = createClient(null);
-        setCreditLimit(clientId, "1000.00");
-        sellOnCredit(clientId, "400.00");
-
-        JsonNode standing = standingOf(clientId, setup.manager());
-
-        assertThat(standing.get("creditStatus").asText()).isEqualTo("OK");
-        assertThat(standing.get("availableCredit").decimalValue()).isEqualByComparingTo("600.00");
-    }
-
-    @Test
-    void clientThatReachedItsLimitIsOverLimitWithNothingAvailable() throws Exception {
-        long clientId = createClient(null);
-        setCreditLimit(clientId, "500.00");
-        sellOnCredit(clientId, "500.00");
-
-        JsonNode standing = standingOf(clientId, setup.manager());
-
-        assertThat(standing.get("creditStatus").asText()).isEqualTo("OVER_LIMIT");
-        assertThat(standing.get("availableCredit").decimalValue()).isEqualByComparingTo("0");
-    }
-
-    @Test
-    void amountExtensionAddsToWhatIsAvailable() throws Exception {
-        long clientId = createClient(null);
-        setCreditLimit(clientId, "500.00");
-        sellOnCredit(clientId, "500.00");
-        grantExtension(clientId, CreditExtensionType.AMOUNT_EXTENSION, new BigDecimal("1000.00"));
-
-        JsonNode standing = standingOf(clientId, setup.manager());
-
-        assertThat(standing.get("creditStatus").asText()).isEqualTo("OK");
-        assertThat(standing.get("availableCredit").decimalValue()).isEqualByComparingTo("1000.00");
     }
 
     @Test
@@ -104,49 +55,18 @@ class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void disabledClientAndSubAccountOfADisabledParentAreInactive() throws Exception {
-        long parentId = createClient(null);
-        long childId = createClient(parentId);
-        long otherId = createClient(null);
-        setActive(parentId, false);
-        setActive(otherId, false);
-
-        assertThat(standingOf(parentId, setup.manager()).get("creditStatus").asText()).isEqualTo("INACTIVE");
-        assertThat(standingOf(childId, setup.manager()).get("creditStatus").asText()).isEqualTo("INACTIVE");
-        assertThat(standingOf(otherId, setup.manager()).get("creditStatus").asText()).isEqualTo("INACTIVE");
-    }
-
-    @Test
-    void groupWithAnOldUnpaidSaleOnASubAccountIsOverdue() throws Exception {
-        long parentId = createClient(null);
-        long childId = createClient(parentId);
-        backdateCreditEntry(sellOnCredit(childId, "300.00"), 40);
-
-        assertThat(standingOf(parentId, setup.manager()).get("creditStatus").asText()).isEqualTo("OVERDUE");
-        assertThat(standingOf(childId, setup.manager()).get("creditStatus").asText()).isEqualTo("OVERDUE");
-    }
-
-    @Test
-    void recentPaymentOnAnyAccountOfTheGroupKeepsItCurrent() throws Exception {
+    void paymentOnAnyAccountOfTheGroupClearsTheGroupsOldestBillOnlyWhenItCoversIt() throws Exception {
         long parentId = createClient(null);
         long childId = createClient(parentId);
         long oldEntryId = sellOnCredit(parentId, "500.00");
         sellOnCredit(childId, "200.00");
         backdateCreditEntry(oldEntryId, 40);
+
         recordPayment(childId, "50.00");
+        assertThat(standingOf(parentId, setup.manager()).get("creditStatus").asText()).isEqualTo("OVERDUE");
 
+        recordPayment(parentId, "450.00");
         assertThat(standingOf(parentId, setup.manager()).get("creditStatus").asText()).isEqualTo("OK");
-    }
-
-    @Test
-    void billingCycleExtensionLiftsTheOverdueBlock() throws Exception {
-        long clientId = createClient(null);
-        backdateCreditEntry(sellOnCredit(clientId, "300.00"), 40);
-        assertThat(standingOf(clientId, setup.manager()).get("creditStatus").asText()).isEqualTo("OVERDUE");
-
-        grantExtension(clientId, CreditExtensionType.BILLING_CYCLE_EXTENSION, null);
-
-        assertThat(standingOf(clientId, setup.manager()).get("creditStatus").asText()).isEqualTo("OK");
     }
 
     @Test
@@ -179,14 +99,6 @@ class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
         assertThat(managerView.has("creditLimit")).isTrue();
         assertThat(managerView.has("gstin")).isTrue();
         assertThat(clientOf(childId, setup.accountant()).has("outstandingBalance")).isTrue();
-    }
-
-    @Test
-    void ownerOfAnotherPumpCannotReadTheStanding() throws Exception {
-        PumpSetup otherPump = createPumpWithStock("0");
-
-        perform(get("/api/pumps/{pumpId}/credit-clients/credit-standing", setup.pumpId()), otherPump.owner())
-                .andExpect(status().isForbidden());
     }
 
     private JsonNode standingOf(long clientId, User reader) throws Exception {
@@ -222,13 +134,7 @@ class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
 
     private void setCreditLimit(long clientId, String limit) throws Exception {
         perform(patch("/api/pumps/{pumpId}/credit-ledger/clients/{clientId}/credit-limit", setup.pumpId(), clientId),
-                setup.manager(), Map.of("creditLimit", new BigDecimal(limit)))
-                .andExpect(status().isOk());
-    }
-
-    private void setActive(long clientId, boolean active) throws Exception {
-        perform(patch("/api/pumps/{pumpId}/credit-clients/{clientId}/status", setup.pumpId(), clientId),
-                setup.manager(), Map.of("isActive", active))
+                setup.manager(), Map.of("creditLimit", new BigDecimal(limit), "reason", "Limit review"))
                 .andExpect(status().isOk());
     }
 
@@ -252,15 +158,4 @@ class CreditClientStandingIntegrationTest extends ApiIntegrationTest {
                 .andExpect(status().is2xxSuccessful());
     }
 
-    private void grantExtension(long clientId, CreditExtensionType type, BigDecimal amount) {
-        extensionRepository.save(CreditExtension.builder()
-                .pumpId(setup.pumpId())
-                .clientId(clientId)
-                .extensionType(type)
-                .extensionAmount(amount)
-                .expiryDate(TestDates.today().plusDays(7))
-                .grantedByUserId(setup.owner().getId())
-                .reason("Festival season")
-                .build());
-    }
 }

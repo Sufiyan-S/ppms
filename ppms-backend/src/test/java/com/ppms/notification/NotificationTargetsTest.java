@@ -33,7 +33,7 @@ class NotificationTargetsTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = NotificationType.class, names = {"ZERO_SALE_SHIFT", "AUTO_CLOSED_SHIFT", "SHIFT_OVERDUE"})
+    @EnumSource(value = NotificationType.class, names = {"ZERO_SALE_SHIFT", "AUTO_CLOSED_SHIFT", "SHIFT_OVERDUE", "SHIFT_CASH_DISCREPANCY"})
     void shiftAlertsOpenTheShiftNamedInTheirKey(NotificationType type) {
         assertThat(NotificationTargets.targetOf(type, type + ":shift:123"))
                 .isEqualTo(new NotificationTarget("/dashboard/shifts", Map.of("shift", "123")));
@@ -45,6 +45,29 @@ class NotificationTargetsTest {
                 .isEqualTo(new NotificationTarget("/dashboard/shifts", Map.of()));
         assertThat(NotificationTargets.targetOf(NotificationType.SHIFT_OVERDUE, null))
                 .isEqualTo(new NotificationTarget("/dashboard/shifts", Map.of()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = NotificationType.class, names = {"DAY_CLOSED", "DAY_REOPENED", "DAY_CLOSE_COMMENT"})
+    void dayCloseAlertsOpenTheDayNamedInTheirKey(NotificationType type) {
+        assertThat(NotificationTargets.targetOf(type, type + ":date:2026-11-26:7"))
+                .isEqualTo(new NotificationTarget("/dashboard/day-close", Map.of("date", "2026-11-26")));
+        assertThat(NotificationTargets.targetOf(type, null))
+                .isEqualTo(new NotificationTarget("/dashboard/day-close", Map.of()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = NotificationType.class, names = {"CREDIT_REMINDERS_DUE", "CREDIT_HOLD_PLACED", "CREDIT_PROMISE_MISSED"})
+    void creditCollectionAlertsOpenTheCollectionsTab(NotificationType type) {
+        assertThat(NotificationTargets.targetOf(type, type + ":client:40:2026-10-09"))
+                .isEqualTo(new NotificationTarget("/dashboard/credit", Map.of("tab", "collections")));
+    }
+
+    @Test
+    void reversedPaymentOpensTheClientsLedger() {
+        assertThat(NotificationTargets.targetOf(NotificationType.CREDIT_PAYMENT_REVERSED,
+                "CREDIT_PAYMENT_REVERSED:client:40:payment:9"))
+                .isEqualTo(new NotificationTarget("/dashboard/credit/40", Map.of()));
     }
 
     @ParameterizedTest

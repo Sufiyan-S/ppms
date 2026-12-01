@@ -11,10 +11,12 @@ import { LoadingButton } from '../../components/LoadingButton'
 import { LiveFigures } from '../../components/LiveFigures'
 import { MoneyText } from '../../components/AmountText'
 import { FormGrid, FormGridFullRow } from '../../components/layout/FormGrid'
+import { useToastStore } from '../../store/toastStore'
 import { parseApiError } from '../../utils/apiError'
+import { localDateInputValue } from '../../utils/date'
 import { limitDecimals } from './inventoryFormat'
 
-type Field = 'invoice' | 'quantity' | 'cost' | 'date'
+type Field = 'invoice' | 'quantity' | 'cost' | 'date' | 'billTotal'
 
 export function EditDeliveryModal({ delivery, pumpId, isOwnerOrAdmin, onClose }: {
   delivery: TankerDelivery
@@ -28,14 +30,17 @@ export function EditDeliveryModal({ delivery, pumpId, isOwnerOrAdmin, onClose }:
   const [qty,   setQty]   = useState(String(delivery.quantityDelivered))
   const [cost,  setCost]  = useState(String(delivery.costPricePerUnit))
   const [date,  setDate]  = useState(delivery.deliveryDate.slice(0, 10))
+  const [billTotal, setBillTotal] = useState(delivery.billTotal != null ? String(delivery.billTotal) : '')
+  const { addToast } = useToastStore()
   const [fieldError, setFieldError] = useState<{ field: Field; message: string } | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: (req: UpdateDeliveryRequest) => inventoryApi.updateDelivery(pumpId, delivery.id, req),
-    onSuccess: () => {
+    onSuccess: (saved: TankerDelivery) => {
       qc.invalidateQueries({ queryKey: ['deliveries', pumpId] })
       qc.invalidateQueries({ queryKey: ['tankStocks', pumpId] })
+      if (saved?.billTotalDiffersFromLines) addToast(t('editDelivery.billTotalDiffers'), 'warning')
       onClose()
     },
     onError: (err: unknown) => setServerError(parseApiError(err, t('editDelivery.failed'))),
@@ -52,12 +57,15 @@ export function EditDeliveryModal({ delivery, pumpId, isOwnerOrAdmin, onClose }:
       if (isNaN(c) || c <= 0) { setFieldError({ field: 'cost', message: t('editDelivery.costPositive') }); return }
     }
     if (!date) { setFieldError({ field: 'date', message: t('editDelivery.dateRequired') }); return }
+    const bill = billTotal.trim() === '' ? null : parseFloat(billTotal)
+    if (bill !== null && !(bill > 0)) { setFieldError({ field: 'billTotal', message: t('editDelivery.billTotalPositive') }); return }
     setFieldError(null)
     mutation.mutate({
       invoiceReference: invoiceReference.trim(),
       quantityDelivered: q,
       costPricePerUnit: isOwnerOrAdmin ? parseFloat(cost) : null,
       deliveryDate: date,
+      ...(isOwnerOrAdmin && bill !== null && { billTotal: bill }),
     })
   }
 
@@ -88,7 +96,7 @@ export function EditDeliveryModal({ delivery, pumpId, isOwnerOrAdmin, onClose }:
           <input value={invoiceReference} onChange={e => setInvoiceReference(e.target.value)} data-autofocus />
         </FormField>
         <FormField label={t('editDelivery.date')} error={errorFor('date')}>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <input type="date" value={date} max={localDateInputValue()} onChange={e => setDate(e.target.value)} />
         </FormField>
         <FormField label={t('editDelivery.quantity')} error={errorFor('quantity')}
           className={isOwnerOrAdmin ? undefined : 'ui-form-grid__full'}>
@@ -102,6 +110,13 @@ export function EditDeliveryModal({ delivery, pumpId, isOwnerOrAdmin, onClose }:
           </FormField>
         ) : (
           <FormGridFullRow><p className="ui-help mt-0">{t('editDelivery.costManaged')}</p></FormGridFullRow>
+        )}
+        {isOwnerOrAdmin && (
+          <FormField label={t('editDelivery.billTotal')} help={t('editDelivery.billTotalHelp')} error={errorFor('billTotal')}
+            className="ui-form-grid__full">
+            <NumericInput min="0.01" step="0.01" unit="₹" value={billTotal}
+              onChange={e => setBillTotal(limitDecimals(e.target.value, 2))} />
+          </FormField>
         )}
       </FormGrid>
 

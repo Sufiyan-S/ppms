@@ -14,6 +14,8 @@ import com.ppms.common.text.CodedText;
 import com.ppms.common.text.ServerTextCodes;
 import com.ppms.common.time.BusinessClock;
 import com.ppms.credit.CreditPaymentRepository;
+import com.ppms.dayclose.ClosedDayGuard;
+import com.ppms.dayclose.DayCloseRepository;
 import com.ppms.fuel.FuelType;
 import com.ppms.fuel.GlobalFuelPrice;
 import com.ppms.fuel.GlobalFuelPriceRepository;
@@ -69,11 +71,80 @@ public class BalanceSheetService {
     private final BalanceSheetInputsCollector inputs;
     private final BalanceSheetDetailAssembler detailAssembler;
     private final PumpLocationRepository    pumpLocationRepository;
+    private final ClosedDayGuard            closedDayGuard;
+    private final DayCloseRepository        dayCloseRepository;
 
     // ── Generate ──────────────────────────────────────────────────────────────
 
+    /**
+     * A closed day's sheets are part of its close, so they are only generated, regenerated or deleted after the day
+     * is re-opened. A new DAY sheet becomes the one the day's close points to.
+     */
     @Transactional
     public BalanceSheetDetailResponse generate(Long pumpId, GenerateBalanceSheetRequest req, User generatedBy) {
+        closedDayGuard.requireOpen(pumpId, req.getReportDate());
+        BalanceSheetDetailResponse generated = generateSheet(pumpId, req, generatedBy, false);
+        if (req.getReportType() == BalanceSheetReportType.DAY) {
+            dayCloseRepository.linkBalanceSheet(pumpId, req.getReportDate(), generated.getId());
+        }
+        return generated;
+    }
+
+    /**
+     * Generates the DAY sheet of a day being closed, replacing its latest revision, and regenerates the day's stale
+     * SHIFT sheets, so no saved sheet of a closed day shows figures that changed before the close. Shifts still open
+     * are left out of the figures, as the day close says, instead of blocking the sheet. Empty when the day has no
+     * closed shift.
+     */
+    @Transactional
+    public Optional<Long> refreshDaySheetForDayClose(Long pumpId, LocalDate reportDate, User closedBy) {
+        if (shiftRepository.findClosedShiftsByDate(pumpId, reportDate).isEmpty()) {
+            return Optional.empty();
+        }
+        refreshStaleShiftSheets(pumpId, reportDate, closedBy);
+        GenerateBalanceSheetRequest request = new GenerateBalanceSheetRequest();
+        request.setReportType(BalanceSheetReportType.DAY);
+        request.setReportDate(reportDate);
+        balanceSheetRepository.findFirstByPumpIdAndReportDateAndReportTypeOrderByGeneratedAtDesc(
+                pumpId, reportDate, BalanceSheetReportType.DAY).ifPresent(latest -> {
+            request.setNotes(latest.getNotes());
+            balanceSheetRepository.delete(latest);
+            balanceSheetRepository.flush();
+        });
+        request.setForceRegenerate(balanceSheetRepository.countByPumpIdAndReportDateAndReportType(
+                pumpId, reportDate, BalanceSheetReportType.DAY) > 0);
+        Long sheetId = generateSheet(pumpId, request, closedBy, true).getId();
+        log.info("Day sheet refreshed for day close: pump={}, date={}, sheet={}, by={}", pumpId, reportDate, sheetId, closedBy.getId());
+        return Optional.of(sheetId);
+    }
+
+    /** A stale SHIFT sheet whose shift slot has no closed shift any more stays as it is, still marked stale. */
+    private void refreshStaleShiftSheets(Long pumpId, LocalDate reportDate, User closedBy) {
+        for (BalanceSheet stale : balanceSheetRepository.findByPumpIdAndReportDateAndReportTypeAndStaleTrue(
+                pumpId, reportDate, BalanceSheetReportType.SHIFT)) {
+            Long definitionId = stale.getShiftDefinitionId();
+            if (definitionId == null || shiftRepository.findClosedShiftsByDefinition(pumpId, reportDate, definitionId).isEmpty()) {
+                log.info("Stale shift sheet kept at day close, no closed shift in its slot: pump={}, date={}, sheet={}",
+                        pumpId, reportDate, stale.getId());
+                continue;
+            }
+            GenerateBalanceSheetRequest request = new GenerateBalanceSheetRequest();
+            request.setReportType(BalanceSheetReportType.SHIFT);
+            request.setReportDate(reportDate);
+            request.setShiftDefinitionId(definitionId);
+            request.setNotes(stale.getNotes());
+            balanceSheetRepository.delete(stale);
+            balanceSheetRepository.flush();
+            request.setForceRegenerate(
+                    balanceSheetRepository.countByPumpIdAndReportDateAndShiftDefinitionId(pumpId, reportDate, definitionId) > 0);
+            Long sheetId = generateSheet(pumpId, request, closedBy, true).getId();
+            log.info("Stale shift sheet refreshed for day close: pump={}, date={}, old={}, new={}, by={}", pumpId,
+                    reportDate, stale.getId(), sheetId, closedBy.getId());
+        }
+    }
+
+    private BalanceSheetDetailResponse generateSheet(Long pumpId, GenerateBalanceSheetRequest req, User generatedBy,
+                                                     boolean leaveOutOpenShifts) {
         validateRequest(req);
 
         LocalDate reportDate = req.getReportDate();
@@ -95,7 +166,7 @@ public class BalanceSheetService {
                 ? shiftRepository.findOpenShiftsByDefinition(pumpId, reportDate, shiftDef.getId())
                 : shiftRepository.findOpenShiftsByDate(pumpId, reportDate);
         boolean isLiveSheet = reportDate.equals(businessClock.today());
-        if (!openShifts.isEmpty() && !isLiveSheet) {
+        if (!openShifts.isEmpty() && !isLiveSheet && !leaveOutOpenShifts) {
             String listedShifts = listOpenShifts(openShifts);
             throw new BusinessException(ErrorCodes.BALANCE_SHEET_BLOCKED_BY_OPEN_SHIFTS,
                     Map.of("reportDate", reportDate.toString(),
@@ -108,7 +179,7 @@ public class BalanceSheetService {
         List<Long> shiftIds = shifts.stream().map(Shift::getId).toList();
 
         FuelSales fuelSales = inputs.sumFuelSales(shiftIds);
-        CostOfGoods costOfGoods = inputs.sumCostOfGoods(shiftIds);
+        CostOfGoods costOfGoods = isShift ? inputs.sumCostOfGoods(shiftIds) : inputs.sumCostOfGoods(shiftIds, pumpId, reportDate);
         Map<FuelType, BigDecimal> priceMap = globalFuelPriceRepository.findCurrentPricesForPump(pumpId).stream()
                 .collect(Collectors.toMap(GlobalFuelPrice::getFuelType, GlobalFuelPrice::getPricePerUnit));
         Deliveries deliveries = isShift ? Deliveries.NONE : inputs.sumDeliveries(pumpId, period);
@@ -152,7 +223,9 @@ public class BalanceSheetService {
         BalanceSheet bs = balanceSheetRepository.save(buildSheet(pumpId, req, shiftDef, generatedBy,
                 buildPeriodLabel(req, pumpId, shiftDef, period),
                 shifts, fuelSales, costOfGoods, deliveries, recoveries.creditRecovered(), recoveries.cashRecovery(),
-                dipLosses, dipNetAmount, productSalesSummary, expenseSummary, openShifts.size()));
+                dipLosses, dipNetAmount, productSalesSummary, expenseSummary,
+                settlementSummary != null ? settlementSummary.getBankChargesOnDate() : BigDecimal.ZERO,
+                settlementSummary != null ? settlementSummary.getChargebacksOnDate() : BigDecimal.ZERO, openShifts.size()));
 
         List<BsFuelLine> fuelLines = BalanceSheetFuelLineBuilder.build(bs.getId(), fuelSales, costOfGoods, deliveries,
                 stock, dipLosses, priceMap, creditByFuel, dipVarianceByFuel);
@@ -256,7 +329,7 @@ public class BalanceSheetService {
                                     DipLosses dipLosses, BigDecimal dipNetAmount,
                                     BalanceSheetDetailResponse.ProductSalesSummary productSalesSummary,
                                     BalanceSheetDetailResponse.ExpenseSummary expenseSummary,
-                                    int openShiftCount) {
+                                    BigDecimal bankChargesAmount, BigDecimal chargebacksAmount, int openShiftCount) {
         BigDecimal totalCash      = sumShiftAmounts(shifts, Shift::getCashCollected);
         BigDecimal totalUpi       = sumShiftAmounts(shifts, Shift::getUpiCollected);
         BigDecimal totalCard      = sumShiftAmounts(shifts, Shift::getCardCollected);
@@ -303,6 +376,8 @@ public class BalanceSheetService {
                         ? supportService.orZero(productSalesSummary.getGrossProfit()) : BigDecimal.ZERO)
                 .totalExpensesAmount(expenseSummary != null
                         ? supportService.orZero(expenseSummary.getTotalAmount()) : BigDecimal.ZERO)
+                .totalBankChargesAmount(bankChargesAmount)
+                .totalChargebacksAmount(chargebacksAmount)
                 .openShiftCount(openShiftCount)
                 .build();
     }
@@ -497,6 +572,7 @@ public class BalanceSheetService {
         BalanceSheet bs = balanceSheetRepository.findById(id)
                 .filter(found -> found.getPumpId().equals(pumpId))
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.BALANCE_SHEET, "Balance sheet not found"));
+        closedDayGuard.requireOpen(pumpId, bs.getReportDate());
         balanceSheetRepository.delete(bs);
         log.info("Balance sheet deleted: id={}, pump={}", id, pumpId);
     }
@@ -510,6 +586,7 @@ public class BalanceSheetService {
         BalanceSheet old = balanceSheetRepository.findById(id)
                 .filter(found -> found.getPumpId().equals(pumpId))
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.BALANCE_SHEET, "Balance sheet not found"));
+        closedDayGuard.requireOpen(pumpId, old.getReportDate());
 
         GenerateBalanceSheetRequest request = new GenerateBalanceSheetRequest();
         request.setReportType(old.getReportType());

@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, Zap, IndianRupee, Gauge } from 'lucide-react'
@@ -20,11 +19,13 @@ import { TankStockOverview } from './overview/TankStockOverview'
 import { ShiftStatusRow } from './overview/ShiftStatusRow'
 import { StatCard } from './overview/StatCard'
 import { AllPumpsOverview, OverviewScopeToggle } from './overview/AllPumpsOverview'
-import { ManagerHeader, ManagerQuickActions, OpenShiftsLive } from './overview/ManagerHome'
+import { ManagerHeader, OpenShiftsLive } from './overview/ManagerHome'
+import { QuickActions } from './overview/QuickActions'
 import { Page } from '../../components/layout/Page'
 import { PageSection } from '../../components/layout/PageSection'
 import { DashboardColumns, KpiRow } from '../../components/layout/DashboardGrid'
 import { AttentionInbox } from './overview/AttentionInbox'
+import { DayCloseCard } from './overview/DayCloseCard'
 import { OverviewHeader } from './overview/OverviewHeader'
 import { codeLabel } from '../../constants/labels'
 import { formatDecimal } from '../../utils/format'
@@ -148,7 +149,7 @@ export default function OverviewPage() {
       {isManager ? (
         <>
           <ManagerHeader pumpName={selectedPump?.name} />
-          {pumpId && <ManagerQuickActions pumpId={pumpId} activeShifts={allActiveShifts} tanks={allTanks} />}
+          {pumpId && <QuickActions pumpId={pumpId} activeShifts={allActiveShifts} tanks={allTanks} variant="manager" />}
         </>
       ) : (
         <OverviewHeader focusName={focusName}>
@@ -180,18 +181,20 @@ export default function OverviewPage() {
         <>
           {/* ── Stale fuel price alert ── */}
           {isManager && priceIsStale && selectedPump && (
-            <Link to="/dashboard/setup" className="block">
-            <div className="ui-alert ui-alert-danger flex items-center gap-3 hover:bg-bad-bg transition-colors">
-                <AlertTriangle size={18} className="text-bad flex-shrink-0" strokeWidth={2} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-bad">{t('overview.stalePrices.title')}</p>
-                  <p className="text-xs text-bad mt-0.5 truncate">
-                    {t('overview.stalePrices.body', { pump: selectedPump.name })}
-                  </p>
-                </div>
-                <span className="text-xs text-bad font-medium flex-shrink-0">{t('overview.stalePrices.action')}</span>
+            <div role="status" className="ui-alert ui-alert-danger flex items-center gap-3">
+              <AlertTriangle size={18} className="text-bad flex-shrink-0" strokeWidth={2} aria-hidden="true" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-bad">{t('overview.stalePrices.title')}</p>
+                <p className="text-xs text-bad mt-0.5">
+                  {t('overview.stalePrices.body', { pump: selectedPump.name })}
+                </p>
               </div>
-            </Link>
+            </div>
+          )}
+
+          {pumpId && <DayCloseCard pumpId={pumpId} />}
+          {!isManager && pumpId && (
+            <QuickActions pumpId={pumpId} activeShifts={allActiveShifts} tanks={allTanks} variant="owner" />
           )}
 
           {/* ── Live stat cards ── */}

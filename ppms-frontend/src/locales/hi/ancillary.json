@@ -200,7 +200,32 @@
     "needProduct": "उत्पाद",
     "needQuantity": "मात्रा",
     "needCost": "खरीद दर",
-    "needDate": "डिलीवरी की तारीख"
+    "needDate": "डिलीवरी की तारीख",
+    "gst": {
+      "toggle": "इस बिल पर GST है (इनपुट टैक्स क्लेम करें)",
+      "pumpGstinMissing": "खरीद पर GST दर्ज करने से पहले सेटअप → GST विवरण में पंप का GSTIN जोड़ें।",
+      "supplierName": "सप्लायर का नाम",
+      "supplierGstin": "सप्लायर GSTIN",
+      "invoiceDate": "बिल की तारीख",
+      "taxableValue": "कर योग्य मूल्य",
+      "taxableValueHelp": "GST से पहले का मूल्य। खाली छोड़ने पर कुल लागत ली जाती है।",
+      "rate": "GST दर",
+      "rateOption": "{{rate}}%",
+      "taxTitle": "इस बिल पर GST",
+      "cgst": "CGST",
+      "sgst": "SGST",
+      "igst": "IGST",
+      "billTotal": "GST सहित बिल कुल",
+      "sameStateNote": "सप्लायर पंप वाले राज्य में है, इसलिए GST, CGST और SGST में बँटता है।",
+      "otherStateNote": "सप्लायर दूसरे राज्य में है, इसलिए GST, IGST है।",
+      "need": {
+        "supplierName": "सप्लायर का नाम",
+        "supplierGstin": "सही सप्लायर GSTIN",
+        "invoiceDate": "बिल की तारीख",
+        "taxableValue": "कर योग्य मूल्य",
+        "invoiceNumber": "इनवॉइस संदर्भ (बिल नंबर)"
+      }
+    }
   },
   "stockInTab": {
     "costPerUnit": "लागत/नग",
@@ -208,7 +233,7 @@
     "invoice": "इनवॉइस",
     "productFallback": "उत्पाद #{{id}}",
     "record": "स्टॉक डिलीवरी दर्ज करें",
-    "onlyManagers": "डिलीवरी सिर्फ़ मैनेजर, एडमिन और मालिक दर्ज कर सकते हैं।",
+    "onlyOwnerOrAdmin": "डिलीवरी सिर्फ़ एडमिन और मालिक दर्ज कर सकते हैं।",
     "recent": "हाल की डिलीवरी",
     "emptyTitle": "अभी तक कोई डिलीवरी दर्ज नहीं",
     "emptySubtitle": "ऊपर के बटन से स्टॉक डिलीवरी दर्ज करें।",
@@ -257,7 +282,9 @@
     "needDate": "बिक्री की तारीख",
     "recordedAs": "इस रूप में दर्ज",
     "price": "कीमत",
-    "priceFromHistory": "पुरानी कीमतों से ली गई"
+    "priceFromHistory": "पुरानी कीमतों से ली गई",
+    "salePrice": "प्रति इकाई कीमत",
+    "salePriceHelp": "उस दिन लागू कीमत लेने के लिए खाली छोड़ें। अलग कीमत ऑडिट लॉग में दर्ज होती है।"
   },
   "sellPicker": {
     "subtitle": "ग्राहक जो उत्पाद ले रहा है, उसे चुनें।",
@@ -270,6 +297,9 @@
     "notSet": "तय नहीं",
     "newPrice": "प्रति नग नई दर",
     "help": "अब से होने वाली बिक्री पर लागू। पुरानी बिक्री की दर नहीं बदलेगी।",
+    "effectiveFrom": "कब से लागू (वैकल्पिक)",
+    "effectiveFromHelp": "अभी से होने वाली बिक्री के लिए खाली छोड़ें। किसी पुरानी बिक्री की कीमत दर्ज करने के लिए पिछला दिन चुनें; दर्ज बिक्री की कीमत नहीं बदलती।",
+    "belowCost": "यह नए स्टॉक की खरीद लागत {{cost}} प्रति इकाई से कम है। फिर भी आप इसे सेव कर सकते हैं।",
     "firstPrice": "इस उत्पाद की पहली बिक्री दर",
     "up": "{{current}} से {{amount}} ज़्यादा",
     "down": "{{current}} से {{amount}} कम",

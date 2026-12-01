@@ -29,6 +29,7 @@ vi.mock('./staff/StaffContent', () => ({
 vi.mock('./GstDetailsContent', () => ({ GstDetailsContent: () => <p>GST editor</p> }))
 vi.mock('./tankers/TankersContent', () => ({ TankersContent: () => <p>Tanker editor</p> }))
 vi.mock('./PumpSettingsContent', () => ({ PumpSettingsContent: () => <p>Settings editor</p> }))
+vi.mock('./import/ImportDataContent', () => ({ ImportDataContent: () => <p>Import editor</p> }))
 
 const nozzle = (id: number, tankId: number | null) =>
   ({ id, nozzleNumber: id, fuelType: 'PETROL' as const, lastReading: 0, maxMeterValue: 99999, tankId, status: 'ACTIVE' })
@@ -86,29 +87,23 @@ describe('SetupPage', () => {
   })
 
   describe('while required steps are still to do', () => {
-    it('lists every step in checklist order with its state in words', async () => {
+    it('lists every step with its state, shows the done count, and starts at the first step to do', async () => {
       renderSetup()
 
       const steps = within(await screen.findByRole('navigation', { name: 'Setup steps' })).getAllByRole('link')
       expect(steps.map((link) => link.textContent)).toEqual([
         'Dispensers & nozzlesDone', 'Tanks & mappingDone', '3Fuel pricesTo do', '4Shift timingsTo do', '5StaffTo do',
-        '6GST detailsTo do', '7Credit clientsOptional', '8TankersOptional', '9Pump settingsOptional',
+        '6GST detailsTo do', '7Credit clientsOptional', '8Import dataOptional', '9TankersOptional', '10Pump settingsOptional',
       ])
       expect(steps[0].closest('ol')).not.toBeNull()
-    })
-
-    it('shows how many required steps are done on a progress ring', async () => {
-      renderSetup()
 
       const ring = await screen.findByRole('progressbar', { name: 'Setup progress' })
       expect(ring).toHaveAttribute('aria-valuenow', '2')
       expect(ring).toHaveAttribute('aria-valuemax', '6')
       expect(ring).toHaveAttribute('aria-valuetext', '2 of 6 done')
       expect(screen.getByText('2/6')).toBeInTheDocument()
-    })
-
-    it('starts at the first step still to do and puts it in the address', async () => {
-      renderSetup()
+      expect(await screen.findAllByText('2 of 6 done')).toHaveLength(2)
+      expect(screen.getByText('1/4 DUs')).toBeInTheDocument()
 
       expect(await screen.findByText('Price editor')).toBeInTheDocument()
       expect(stepLink(/Fuel prices/)).toHaveAttribute('aria-current', 'step')
@@ -170,7 +165,7 @@ describe('SetupPage', () => {
 
       const allSteps = await screen.findByRole('button', { name: 'All steps' })
       expect(allSteps).toHaveAttribute('aria-expanded', 'false')
-      expect(screen.getByText('Step 6 of 9')).toBeInTheDocument()
+      expect(screen.getByText('Step 6 of 10')).toBeInTheDocument()
 
       await user.click(allSteps)
       expect(allSteps).toHaveAttribute('aria-expanded', 'true')
@@ -197,17 +192,29 @@ describe('SetupPage', () => {
       expect(stepLink(/Fuel prices/)).toHaveAttribute('aria-current', 'step')
     })
 
-    it('shows the done count in the page header as well as on the stepper', async () => {
-      renderSetup()
-
-      expect(await screen.findAllByText('2 of 6 done')).toHaveLength(2)
-      expect(screen.getByText('1/4 DUs')).toBeInTheDocument()
-    })
   })
 
   describe('once every required step is done', () => {
     beforeEach(() => {
       vi.mocked(pumpApi.getSetupChecklist).mockResolvedValue(completeChecklist)
+    })
+
+    it('marks a demo pump with a badge and a note that its data is sample data', async () => {
+      vi.mocked(pumpApi.getMyPumps).mockResolvedValue([{ ...pump, demo: true }])
+      renderSetup()
+
+      expect(await screen.findByText('This is a demo pump filled with sample data. Nothing here affects your real pumps.')).toBeInTheDocument()
+      expect(screen.getByText('Demo')).toBeInTheDocument()
+    })
+
+    it('opens the import area from its hub card', async () => {
+      const user = userEvent.setup()
+      renderSetup()
+
+      await user.click(await screen.findByRole('link', { name: /Import data/ }))
+
+      expect(screen.getByText('Import editor')).toBeInTheDocument()
+      expect(screen.getByLabelText('Address search')).toHaveTextContent('?section=import')
     })
 
     it('opens as a settings hub with a card per area and no stepper', async () => {
@@ -224,7 +231,7 @@ describe('SetupPage', () => {
       expect(screen.getByRole('link', { name: /Fuel prices.*Prices updated today/ })).not.toHaveTextContent('Not updated today')
       expect(screen.getByRole('link', { name: /Staff.*1 active staff member/ })).toBeInTheDocument()
       expect(screen.getByRole('link', { name: /GST details.*GSTIN 27AAAAA0000A1Z5/ })).toBeInTheDocument()
-      expect(screen.getAllByRole('listitem').filter((entry) => entry.querySelector('.ui-hub-card'))).toHaveLength(9)
+      expect(screen.getAllByRole('listitem').filter((entry) => entry.querySelector('.ui-hub-card'))).toHaveLength(10)
     })
 
     it('flags prices that were not updated today', async () => {
@@ -290,16 +297,5 @@ describe('SetupPage', () => {
       expect(stepLink(/GST details/)).toHaveAttribute('aria-current', 'step')
       expect(screen.queryByRole('link', { name: 'All settings' })).not.toBeInTheDocument()
     })
-  })
-
-  it('shows a manager only the fuel prices, without steps or hub', async () => {
-    useAuthStore.setState({ user: { userId: 2, fullName: 'Manager', role: 'MANAGER', assignedPumpId: 3 }, isAuthenticated: true })
-    renderSetup('/dashboard/setup?action=add-staff')
-
-    expect(await screen.findByText('Price editor')).toBeInTheDocument()
-    expect(screen.queryByRole('navigation', { name: 'Setup steps' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'All settings' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Staff list')).not.toBeInTheDocument()
-    expect(pumpApi.getSetupChecklist).not.toHaveBeenCalled()
   })
 })

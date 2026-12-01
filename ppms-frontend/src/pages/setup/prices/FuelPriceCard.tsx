@@ -14,19 +14,24 @@ import { formatPercent } from './formatPercent'
 
 const DIRECTION_ICON: Record<PriceDirection, LucideIcon> = { up: TrendingUp, down: TrendingDown, same: Minus, first: Sparkles }
 
-interface Props {
-  fuelType: FuelType
-  currentPrice: number | undefined
+interface NewPriceInput {
   value: string
   onChange: (value: string) => void
 }
 
+interface Props {
+  fuelType: FuelType
+  currentPrice: number | undefined
+  /** Left out for a role that may not set prices: the card then shows today's price only. */
+  newPrice?: NewPriceInput
+}
+
 /** One fuel's price: its colour and name, today's price, and the new price with how far it moves before saving. */
-export function FuelPriceCard({ fuelType, currentPrice, value, onChange }: Props) {
+export function FuelPriceCard({ fuelType, currentPrice, newPrice }: Props) {
   const { t } = useTranslation('setup')
   const unit = FUEL_UNIT[fuelType] ?? 'L'
   const fuelName = codeLabel(fuelType)
-  const change = priceChange(currentPrice, value)
+  const change = priceChange(currentPrice, newPrice?.value ?? '')
 
   let changeLine: string
   if (!change) {
@@ -56,7 +61,7 @@ export function FuelPriceCard({ fuelType, currentPrice, value, onChange }: Props
             : <p className="text-lg font-semibold text-ink tabular-nums"><MoneyText value={currentPrice} /><span className="text-xs font-normal text-ink-3">/{unit}</span></p>}
         </div>
       </div>
-      <FormField
+      {newPrice && <FormField
         label={<>{t('prices.newPrice')}{' '}<span className="sr-only">({fuelName})</span></>}
         help={(
           <span className={`inline-flex items-start gap-1 ${change ? 'font-medium text-ink' : ''}`}>
@@ -65,8 +70,8 @@ export function FuelPriceCard({ fuelType, currentPrice, value, onChange }: Props
           </span>
         )}
       >
-        <NumericInput step="0.01" min="0.01" unit={`₹/${unit}`} value={value} onChange={(e) => onChange(e.target.value)} />
-      </FormField>
+        <NumericInput step="0.01" min="0.01" unit={`₹/${unit}`} value={newPrice.value} onChange={(e) => newPrice.onChange(e.target.value)} />
+      </FormField>}
     </article>
   )
 }

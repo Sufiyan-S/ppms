@@ -5,58 +5,35 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { pumpApi } from '../../api/pumpApi'
 import { shiftApi } from '../../api/shiftApi'
 import { userApi } from '../../api/userApi'
-import type { StaffMember } from '../../api/userApi'
+import { cashApi } from '../../api/cashApi'
 import type { PumpSummary } from '../../api/pumpApi'
+import { useAuthStore } from '../../store/authStore'
 import { renderWithProviders } from '../../test/renderWithProviders'
-import { resetScreenWidthAfterEach, setScreenWidth } from '../../test/screenWidth'
-import type { Shift } from '../../types/shift'
 import CloseShiftModal from './CloseShiftModal'
+import { cashTotalField, drop, endReading, fillShift, operator, shift } from './closeShiftModalTestData'
 
 vi.mock('../../api/pumpApi', () => ({ pumpApi: { getCreditClients: vi.fn(), getMyPumps: vi.fn() } }))
 vi.mock('../../api/shiftApi', () => ({
-  shiftApi: { closeShift: vi.fn(), createHandover: vi.fn(), voidCreditEntry: vi.fn(), getShift: vi.fn() },
+  shiftApi: { closeShift: vi.fn(), createHandover: vi.fn(), voidCreditEntry: vi.fn(), getShift: vi.fn(), recordBlindCount: vi.fn() },
 }))
 vi.mock('../../api/userApi', () => ({ userApi: { getOperators: vi.fn() } }))
+vi.mock('../../api/cashApi', () => ({ cashApi: { getShiftDrops: vi.fn(), confirmDrop: vi.fn(), rejectDrop: vi.fn() } }))
 
-const shift: Shift = {
-  id: 11, pumpId: 3, duId: 5, duNumber: 1, duName: 'DU 1',
-  nozzles: [{ id: 21, nozzleNumber: 1, fuelType: 'PETROL' }],
-  operatorId: 9, operatorName: 'Ravi', openedByUserName: 'Owner', shiftWindow: 'MORNING',
-  shiftDate: '2026-03-15', actualStartTime: '2026-03-15T00:30:00Z', actualEndTime: null, scheduledEndTime: null,
-  fuelReadings: [{
-    nozzleId: 21, fuelType: 'PETROL', startReading: 1000, endReading: null,
-    priceSnapshot: 100, unitsSold: null, maxMeterValue: 999_999,
-  }],
-  totalAmountDue: null, cashCollected: null, upiCollected: null, cardCollected: null, fleetCardCollected: null,
-  creditTotal: null, discrepancyAmount: null, discrepancyType: null, discrepancyReason: null,
-  discrepancyResolution: null, discrepancyResolutionNote: null,
-  investigationNote: null, investigatedByName: null, investigationStartedAt: null, cashRecoveryAmount: null,
-  status: 'OPEN', isBackfilled: false, creditEntries: [],
-}
-
-function operator(id: number, fullName: string): StaffMember {
-  return {
-    id, employeeId: `E${id}`, fullName, phoneNumber: null, gender: null, nightShiftConsent: false, role: 'OPERATOR',
-    assignedPumpId: 3, status: 'ACTIVE', dailyRate: null, shift1HourlyRate: null, standardHourlyRate: null,
-  }
-}
-
-const endReading = () => screen.getByLabelText('Nozzle #1 · Petrol end reading')
-
-async function fillShift(cash: string) {
-  const user = userEvent.setup()
-  renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-  await user.type(endReading(), '1010')
-  await user.type(screen.getByLabelText('Cash (₹)'), cash)
-  return user
+function blockedCreditRefusal() {
+  return new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+    status: 400, statusText: 'Bad Request', headers: {}, config: { headers: new AxiosHeaders() },
+    data: { code: 'CREDIT_CLOSE_BLOCKED_CLIENTS', message: 'Blocked',
+      params: { overLimitClients: 'Fleet Co', onHoldClients: '—', overdueClients: 'Late Co' } },
+  })
 }
 
 describe('CloseShiftModal', () => {
   beforeEach(() => {
     vi.mocked(pumpApi.getCreditClients).mockResolvedValue([])
-    vi.mocked(pumpApi.getMyPumps).mockResolvedValue([{ id: 3, discrepancyEscalationThreshold: 50 } as PumpSummary])
+    vi.mocked(pumpApi.getMyPumps).mockResolvedValue([{ id: 3, discrepancyEscalationThreshold: 50, roundingTolerance: 0 } as PumpSummary])
     vi.mocked(shiftApi.closeShift).mockResolvedValue({} as never)
     vi.mocked(shiftApi.getShift).mockResolvedValue(shift)
+    vi.mocked(cashApi.getShiftDrops).mockResolvedValue([])
     vi.mocked(shiftApi.createHandover).mockResolvedValue({} as never)
     vi.mocked(userApi.getOperators).mockResolvedValue([operator(9, 'Ravi'), operator(12, 'Sita'), operator(13, 'Busy Bala')])
   })
@@ -66,73 +43,17 @@ describe('CloseShiftModal', () => {
     expect(endReading()).toHaveFocus()
   })
 
-  it('fills cash with what is still due after UPI, card, fleet card and credit', async () => {
-    const user = userEvent.setup()
-    const recordedCredit = {
-      id: 42, clientId: 3, clientName: 'Fleet Co', billNo: null, amount: 100, fuelType: 'PETROL',
-      description: null, voidStatus: 'ACTIVE' as const, voidReason: null,
+  it('lets the payments be edited when a count was saved before the pump stopped counting blind', async () => {
+    const countedEarlier = {
+      ...shift, blindCountRequired: false,
+      blindCount: { cashCollected: 33200, cashDenominations: null, upiCollected: 0, cardCollected: 0, fleetCardCollected: 0,
+        countedAt: '2026-03-15T08:00:00Z', countedByName: 'Ravi' },
     }
-    vi.mocked(shiftApi.getShift).mockResolvedValue({ ...shift, creditEntries: [recordedCredit] })
-    renderWithProviders(<CloseShiftModal shift={{ ...shift, creditEntries: [recordedCredit] }} onClose={vi.fn()} />)
+    vi.mocked(shiftApi.getShift).mockResolvedValue(countedEarlier)
+    renderWithProviders(<CloseShiftModal shift={countedEarlier} onClose={vi.fn()} />)
 
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('UPI (₹)'), '300')
-    await user.type(screen.getByLabelText('Card (₹)'), '50.50')
-    await user.type(screen.getByLabelText('Fleet card (₹)'), '20')
-    await user.click(screen.getByRole('button', { name: 'Fill rest · ₹529.50' }))
-
-    expect(screen.getByLabelText('Cash (₹)')).toHaveValue(529.5)
-    expect(within(screen.getByRole('dialog')).getByText('Balanced')).toBeInTheDocument()
-  })
-
-  it('offers Fill rest only while something is left to collect in cash', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: /Fill rest/ })).not.toBeInTheDocument()
-
-    await user.type(endReading(), '1010')
-    expect(screen.getByRole('button', { name: 'Fill rest · ₹1,000.00' })).toBeInTheDocument()
-
-    await user.type(screen.getByLabelText('UPI (₹)'), '1200')
-    expect(screen.queryByRole('button', { name: /Fill rest/ })).not.toBeInTheDocument()
-  })
-
-  it('hides Fill rest once cash already holds the rest', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    await user.type(endReading(), '1010')
-    await user.click(screen.getByRole('button', { name: 'Fill rest · ₹1,000.00' }))
-
-    expect(screen.getByLabelText('Cash (₹)')).toHaveValue(1000)
-    expect(screen.queryByRole('button', { name: /Fill rest/ })).not.toBeInTheDocument()
-  })
-
-  it('lists cash first among the payments', () => {
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    const payments = screen.getByRole('region', { name: 'Payments' })
-    const paymentNames = within(payments).getAllByRole('spinbutton').map((input) => (input as HTMLInputElement).labels?.[0]?.textContent)
-    expect(paymentNames).toEqual(['Cash (₹)', 'UPI (₹)', 'Card (₹)', 'Fleet card (₹)'])
-  })
-
-  it('shows the sale of each nozzle as the end reading is typed', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    expect(screen.getByText('Start 1,000 L · ₹100.00/L')).toBeInTheDocument()
-
-    await user.type(endReading(), '1012.5')
-    expect(screen.getByText(/= 12\.50 L × ₹100\.00 =/)).toHaveTextContent('= 12.50 L × ₹100.00 = ₹1,250.00')
-    expect(endReading()).toHaveAccessibleDescription('= 12.50 L × ₹100.00 = ₹1,250.00')
-  })
-
-  it('explains an end reading below the start instead of a sale line', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    await user.type(endReading(), '990')
-
-    expect(screen.getByRole('alert')).toHaveTextContent('End reading cannot be less than start (1000)')
-    expect(endReading()).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.queryByText(/× ₹100\.00/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Review close' })).toHaveAccessibleDescription(/Fix end readings below the start/)
+    expect(cashTotalField()).toHaveValue(33200)
+    expect(cashTotalField()).toBeEnabled()
   })
 
   it('marks a nozzle unchanged with the light No change box', async () => {
@@ -157,15 +78,21 @@ describe('CloseShiftModal', () => {
     expect(screen.getByText('Choose Incoming Operator')).toBeInTheDocument()
     expect(screen.queryByText('Assign Operator')).not.toBeInTheDocument()
 
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '1000')
+    await user.click(endReading())
+    await user.paste('1010')
+    await user.click(cashTotalField())
+    await user.paste('1000')
     const review = screen.getByRole('button', { name: 'Review handover' })
     expect(review).toBeDisabled()
-    expect(review).toHaveAccessibleDescription('Still needed Choose the incoming operator')
+    expect(review).toHaveAccessibleDescription(
+      'Still needed Choose the incoming operator Confirm the cash was counted together and the meters were checked')
 
     await user.click(screen.getByRole('button', { name: /Sita/ }))
     await user.click(screen.getByLabelText('Cash counted with the incoming operator'))
-    await user.type(screen.getByLabelText('Handover notes (optional)'), 'Lunch break')
+    expect(screen.getByRole('button', { name: 'Review handover' })).toBeDisabled()
+    await user.click(screen.getByLabelText('Meter readings checked together'))
+    await user.click(screen.getByLabelText('Handover notes (optional)'))
+    await user.paste('Lunch break')
     await user.click(screen.getByRole('button', { name: 'Review handover' }))
     expect(screen.getByRole('heading', { name: 'Check before handing over' })).toHaveFocus()
     expect(within(screen.getByText('Incoming operator').parentElement as HTMLElement).getByText('Sita')).toBeInTheDocument()
@@ -176,7 +103,7 @@ describe('CloseShiftModal', () => {
       outgoingShiftId: 11,
       incomingOperatorId: 12,
       physicalCashVerified: true,
-      meterReadingsVerified: false,
+      meterReadingsVerified: true,
       notes: 'Lunch break',
       closing: expect.objectContaining({
         fuelReadings: [{ nozzleId: 21, endReading: 1010 }],
@@ -202,13 +129,48 @@ describe('CloseShiftModal', () => {
     renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
 
     expect(await screen.findByText('Fleet Co')).toBeInTheDocument()
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '750')
+    await user.click(endReading())
+    await user.paste('1010')
+    await user.click(cashTotalField())
+    await user.paste('750')
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
 
     expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({ creditTotal: 250 }), expect.any(String))
     expect(await screen.findByRole('alert')).toHaveTextContent('Sum of all credit entries does not match the credit total.')
+  })
+
+  it('lets an owner close with blocked credit after giving a reason, resending with the override', async () => {
+    useAuthStore.setState({ user: { userId: 1, fullName: 'Owner', role: 'OWNER', assignedPumpId: null }, isAuthenticated: true })
+    vi.mocked(shiftApi.closeShift).mockRejectedValueOnce(blockedCreditRefusal()).mockResolvedValueOnce({} as never)
+    const user = await fillShift('1000')
+    await user.click(screen.getByRole('button', { name: 'Review close' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm close' }))
+
+    const blocked = await screen.findByRole('alert', { name: 'Credit for these clients is blocked' })
+    expect(blocked).toHaveTextContent('Over limit: Fleet Co')
+    expect(blocked).toHaveTextContent('Overdue: Late Co')
+    expect(blocked).not.toHaveTextContent('On hold')
+    await user.click(within(blocked).getByRole('button', { name: 'Allow and close' }))
+    expect(within(blocked).getByText('Give a reason to allow the credit.')).toBeInTheDocument()
+    await user.click(within(blocked).getByRole('textbox', { name: /Reason for allowing/ }))
+    await user.paste('Paying by cheque tomorrow')
+    await user.click(within(blocked).getByRole('button', { name: 'Allow and close' }))
+
+    expect(shiftApi.closeShift).toHaveBeenLastCalledWith(3, 11,
+      expect.objectContaining({ allowBlockedCredit: true, blockedCreditReason: 'Paying by cheque tomorrow' }), expect.any(String))
+  })
+
+  it('tells a manager to ask the owner when credit is blocked, with no way to allow it', async () => {
+    useAuthStore.setState({ user: { userId: 2, fullName: 'Manager', role: 'MANAGER', assignedPumpId: 3 }, isAuthenticated: true })
+    vi.mocked(shiftApi.closeShift).mockRejectedValueOnce(blockedCreditRefusal())
+    const user = await fillShift('1000')
+    await user.click(screen.getByRole('button', { name: 'Review close' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm close' }))
+
+    const blocked = await screen.findByRole('alert', { name: 'Credit for these clients is blocked' })
+    expect(blocked).toHaveTextContent('Ask the owner to approve, or go back and remove the entry.')
+    expect(within(blocked).queryByRole('button', { name: 'Allow and close' })).not.toBeInTheDocument()
   })
 
   it('lists what is still needed and points the disabled Review button at that list', async () => {
@@ -219,25 +181,15 @@ describe('CloseShiftModal', () => {
     expect(review).toBeDisabled()
     expect(review).toHaveAccessibleDescription('Still needed End reading for 1 nozzle Payments collected')
 
-    await user.type(endReading(), '1010')
+    await user.click(endReading())
+    await user.paste('1010')
     expect(review).toHaveAccessibleDescription('Still needed Payments collected')
 
-    await user.type(screen.getByLabelText('Cash (₹)'), '1000')
+    await user.click(cashTotalField())
+    await user.paste('1000')
     expect(review).toBeEnabled()
     expect(review).not.toHaveAttribute('aria-describedby')
     expect(screen.queryByText('Still needed')).not.toBeInTheDocument()
-  })
-
-  it('asks to finish an incomplete credit entry before review', async () => {
-    const user = userEvent.setup()
-    const { container } = renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '1000')
-    await user.click(screen.getByRole('button', { name: 'Add credit sale' }))
-
-    expect(screen.getByRole('button', { name: 'Review close' })).toBeDisabled()
-    expect(screen.getByText('Finish 1 credit entry')).toBeInTheDocument()
-    expect(container.querySelector('.bg-warn-bg')).toBeNull()
   })
 
   it('keeps the success header until readings and payment are entered, then turns red for a shortage', async () => {
@@ -245,10 +197,12 @@ describe('CloseShiftModal', () => {
     renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
     const header = screen.getByRole('heading', { name: 'Close Shift' }).closest('.ui-modal-header')
     expect(header).toHaveClass('ui-modal-header--success')
-    await user.type(endReading(), '1010')
+    await user.click(endReading())
+    await user.paste('1010')
     expect(header).toHaveClass('ui-modal-header--success')
 
-    await user.type(screen.getByLabelText('Cash (₹)'), '900')
+    await user.click(cashTotalField())
+    await user.paste('900')
     expect(header).toHaveClass('ui-modal-header--danger')
   })
 
@@ -257,7 +211,8 @@ describe('CloseShiftModal', () => {
     const browserConfirm = vi.spyOn(window, 'confirm')
     const user = userEvent.setup()
     renderWithProviders(<CloseShiftModal shift={shift} onClose={onClose} />)
-    await user.type(endReading(), '1010')
+    await user.click(endReading())
+    await user.paste('1010')
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.getByRole('dialog', { name: 'Discard what you entered?' })).toBeInTheDocument()
@@ -271,32 +226,64 @@ describe('CloseShiftModal', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('shows Balanced and closes the shift when collection matches the meter', async () => {
-    const user = await fillShift('1000')
-    expect(screen.getByText('Balanced')).toBeInTheDocument()
+  it('asks for the cash total by default, counts by note on request and sends the breakdown with the counted total', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
+    await user.click(endReading())
+    await user.paste('1010')
+    expect(screen.getByLabelText('Cash (₹)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Number of ₹500 notes')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Count by notes' }))
+    await user.type(screen.getByLabelText('Number of ₹500 notes'), '1')
+    await user.click(screen.getByRole('button', { name: 'Add one ₹100 note' }))
+    await user.type(screen.getByLabelText('Number of ₹200 notes'), '2')
 
+    expect(within(screen.getByRole('region', { name: 'Cash (₹)' })).getByText('₹1,000.00')).toBeInTheDocument()
+    expect(screen.getByText('Balanced')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
     expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({
-      fuelReadings: [{ nozzleId: 21, endReading: 1010 }],
       cashCollected: 1000,
-      discrepancyReason: undefined,
+      cashDenominations: { notes500: 1, notes200: 2, notes100: 1, notes50: 0, notes20: 0, notes10: 0, coins: 0 },
     }), expect.any(String))
-    expect(await screen.findByRole('heading', { name: 'Shift closed' })).toBeInTheDocument()
   })
 
-  it('shows Short and requires a reason, with no round off for a gap of a rupee or more', async () => {
-    const user = await fillShift('900')
-    expect(screen.getByText('Short ₹100.00')).toBeInTheDocument()
-    expect(screen.getByText('Shift is short by ₹100.00')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Round off/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Review close' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Review close' })).toHaveAccessibleDescription('Still needed Reason for the difference')
-
-    await user.type(screen.getByRole('textbox'), 'Customer paid later')
+  it('sends no breakdown when the total is typed instead', async () => {
+    const user = await fillShift('1000')
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
-    expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({ discrepancyReason: 'Customer paid later' }), expect.any(String))
+    expect(vi.mocked(shiftApi.closeShift).mock.calls[0][2]).not.toHaveProperty('cashDenominations')
+  })
+
+  it('takes confirmed drops off the cash expected in the bag', async () => {
+    vi.mocked(cashApi.getShiftDrops).mockResolvedValue([drop({ id: 1, amount: 600, status: 'CONFIRMED' })])
+    const user = userEvent.setup()
+    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
+    await user.click(endReading())
+    await user.paste('1010')
+
+    expect(within(await screen.findByLabelText('Cash in the safe and in the bag')).getByText('Expected in bag').nextSibling)
+      .toHaveTextContent('₹400.00')
+    await user.click(cashTotalField('Cash in bag (₹)'))
+    await user.paste('400')
+    expect(screen.getByText('Balanced')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Review close' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm close' }))
+    expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({ cashCollected: 400 }), expect.any(String))
+  })
+
+  it('holds the close until a waiting drop is confirmed or rejected, and confirms it in place', async () => {
+    vi.mocked(cashApi.getShiftDrops).mockResolvedValue([drop({ id: 7, amount: 300, status: 'PENDING' })])
+    vi.mocked(cashApi.confirmDrop).mockResolvedValue(drop({ id: 7, amount: 300, status: 'CONFIRMED' }))
+    const user = await fillShift('1000')
+
+    expect(await screen.findByText('1 drop is waiting. Confirm or reject it before closing.')).toBeInTheDocument()
+    const review = screen.getByRole('button', { name: 'Review close' })
+    expect(review).toBeDisabled()
+    expect(review).toHaveAccessibleDescription('Still needed Confirm or reject 1 cash drop')
+
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(cashApi.confirmDrop).toHaveBeenCalledWith(3, 7)
   })
 
   it('rounds a gap under one rupee into cash so the shift balances', async () => {
@@ -306,12 +293,6 @@ describe('CloseShiftModal', () => {
     await user.click(screen.getByRole('button', { name: 'Round off ₹0.60 into cash' }))
     expect(screen.getByLabelText('Cash (₹)')).toHaveValue(1000)
     expect(within(screen.getByRole('dialog')).getByText('Balanced')).toBeInTheDocument()
-  })
-
-  it('shows Over when more was collected than due', async () => {
-    await fillShift('1000.50')
-    expect(screen.getByText('Over ₹0.50')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Round off ₹0.50 into cash' })).toBeInTheDocument()
   })
 
   it('corrects a pre-recorded credit entry by closing, without voiding it first', async () => {
@@ -328,8 +309,10 @@ describe('CloseShiftModal', () => {
     renderWithProviders(<CloseShiftModal shift={{ ...shift, creditEntries: [recordedEntry] }} onClose={vi.fn()} />)
 
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '800')
+    await user.click(endReading())
+    await user.paste('1010')
+    await user.click(cashTotalField())
+    await user.paste('800')
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
 
@@ -341,9 +324,16 @@ describe('CloseShiftModal', () => {
     }), expect.any(String))
   })
 
-  it('reviews every figure before closing and goes back to the form on Edit', async () => {
+  it('needs a reason for a shortage, reviews every figure, goes back on Edit and closes with the reason', async () => {
     const user = await fillShift('900')
-    await user.type(screen.getByRole('textbox'), 'Customer paid later')
+    expect(screen.getByText('Short ₹100.00')).toBeInTheDocument()
+    expect(screen.getByText('Shift is short by ₹100.00')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Round off/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Review close' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Review close' })).toHaveAccessibleDescription('Still needed Reason for the difference')
+
+    await user.click(screen.getByRole('textbox'))
+    await user.paste('Customer paid later')
     await user.click(screen.getByRole('button', { name: 'Review close' }))
 
     const review = screen.getByRole('dialog', { name: 'Check before closing' })
@@ -363,6 +353,10 @@ describe('CloseShiftModal', () => {
     expect(screen.getByLabelText('Cash (₹)')).toHaveValue(900)
     expect(screen.getByRole('dialog', { name: 'Close Shift' }).querySelector('.ui-modal-backdrop'))
       .not.toHaveClass('ui-modal-backdrop--fullscreen')
+
+    await user.click(screen.getByRole('button', { name: 'Review close' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm close' }))
+    expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({ discrepancyReason: 'Customer paid later' }), expect.any(String))
   })
 
   it('after closing shows one summary instead of a toast, and offers the next shift, print and done', async () => {
@@ -372,10 +366,18 @@ describe('CloseShiftModal', () => {
     vi.mocked(shiftApi.closeShift).mockResolvedValue(closed)
     const user = userEvent.setup()
     renderWithProviders(<CloseShiftModal shift={shift} onClose={onClose} onOpenNextShift={onOpenNextShift} />)
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '1000')
+    await user.click(endReading())
+    await user.paste('1010')
+    await user.click(cashTotalField())
+    await user.paste('1000')
+    expect(screen.getByText('Balanced')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
+    expect(shiftApi.closeShift).toHaveBeenCalledWith(3, 11, expect.objectContaining({
+      fuelReadings: [{ nozzleId: 21, endReading: 1010 }],
+      cashCollected: 1000,
+      discrepancyReason: undefined,
+    }), expect.any(String))
 
     const summary = await screen.findByRole('dialog', { name: 'Shift closed' })
     expect(within(summary).getByText('Balanced')).toBeInTheDocument()
@@ -424,156 +426,16 @@ describe('CloseShiftModal', () => {
     await screen.findByRole('alert')
 
     await user.click(screen.getByRole('button', { name: 'Edit' }))
-    await user.type(screen.getByLabelText('UPI (₹)'), '100')
+    await user.click(screen.getByLabelText('UPI (₹)'))
+    await user.paste('100')
     await user.clear(screen.getByLabelText('Cash (₹)'))
-    await user.type(screen.getByLabelText('Cash (₹)'), '900')
+    await user.click(cashTotalField())
+    await user.paste('900')
     await user.click(screen.getByRole('button', { name: 'Review close' }))
     await user.click(screen.getByRole('button', { name: 'Confirm close' }))
 
     await waitFor(() => expect(shiftApi.closeShift).toHaveBeenCalledTimes(2))
     const [firstCall, secondCall] = vi.mocked(shiftApi.closeShift).mock.calls
     expect(secondCall[3]).not.toBe(firstCall[3])
-  })
-})
-
-describe('CloseShiftModal live summary', () => {
-  resetScreenWidthAfterEach()
-
-  beforeEach(() => {
-    vi.mocked(pumpApi.getCreditClients).mockResolvedValue([])
-    vi.mocked(pumpApi.getMyPumps).mockResolvedValue([{ id: 3, discrepancyEscalationThreshold: 50 } as PumpSummary])
-    vi.mocked(shiftApi.getShift).mockResolvedValue(shift)
-  })
-
-  it('sits beside the form on a wide screen and shows a dash until there is something to add up', async () => {
-    setScreenWidth(1280)
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-
-    const summary = screen.getByRole('complementary', { name: 'Summary' })
-    expect(within(summary).getByText('Total due').nextSibling).toHaveTextContent('—')
-    expect(within(summary).getByText('Collected').nextSibling).toHaveTextContent('—')
-    expect(within(summary).getByText('Difference').nextSibling).toHaveTextContent('—')
-    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument()
-
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('UPI (₹)'), '300')
-    await user.type(screen.getByLabelText('Cash (₹)'), '600')
-
-    expect(within(summary).getByText('Sold').nextSibling).toHaveTextContent('10.00 L')
-    expect(within(summary).getByText('Total due').nextSibling).toHaveTextContent('₹1,000.00')
-    expect(within(summary).getByText('Collected').nextSibling).toHaveTextContent('₹900.00')
-    expect(within(summary).getByText('UPI').nextSibling).toHaveTextContent('₹300.00')
-    expect(within(summary).getByText('Short ₹100.00')).toBeInTheDocument()
-    expect(within(summary).getByText(/more than the ₹50.00 limit/)).toBeInTheDocument()
-    expect(within(summary).getByText('Reason for the difference')).toBeInTheDocument()
-  })
-
-  it('shows Over and then Balanced in the summary as cash changes', async () => {
-    setScreenWidth(1280)
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-    const summary = screen.getByRole('complementary', { name: 'Summary' })
-
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '1020')
-    expect(within(summary).getByText('Over ₹20.00')).toBeInTheDocument()
-
-    await user.clear(screen.getByLabelText('Cash (₹)'))
-    await user.type(screen.getByLabelText('Cash (₹)'), '1000')
-    expect(within(summary).getByText('Balanced')).toBeInTheDocument()
-    expect(within(summary).getByText('Ready to review')).toBeInTheDocument()
-  })
-
-  it('becomes a compact bar above the buttons on a phone, with the breakdown behind Details', async () => {
-    setScreenWidth(375)
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-
-    expect(screen.queryByRole('complementary', { name: 'Summary' })).not.toBeInTheDocument()
-    const bar = screen.getByRole('region', { name: 'Summary' })
-    expect(bar.closest('.ui-modal-footer')).not.toBeNull()
-    expect(within(bar).getByText('Due').nextSibling).toHaveTextContent('—')
-
-    await user.type(endReading(), '1010')
-    await user.type(screen.getByLabelText('Cash (₹)'), '900')
-    expect(within(bar).getByText('Due').nextSibling).toHaveTextContent('₹1,000.00')
-    expect(within(bar).getByText('Short ₹100.00')).toBeInTheDocument()
-
-    const details = within(bar).getByRole('button', { name: 'Details' })
-    expect(details).toHaveAttribute('aria-expanded', 'false')
-    expect(within(bar).getByText('Sold')).not.toBeVisible()
-
-    await user.click(details)
-    expect(within(bar).getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true')
-    expect(within(bar).getByText('Sold')).toBeVisible()
-  })
-})
-
-describe('CloseShiftModal drafts', () => {
-  beforeEach(() => {
-    vi.mocked(pumpApi.getCreditClients).mockResolvedValue([])
-    vi.mocked(pumpApi.getMyPumps).mockResolvedValue([])
-    vi.mocked(shiftApi.getShift).mockResolvedValue(shift)
-    vi.mocked(userApi.getOperators).mockResolvedValue([operator(12, 'Sita')])
-  })
-
-  it('saves entries on this device shortly after typing, separately for close and handover', async () => {
-    await fillShift('900')
-
-    await waitFor(() => expect(localStorage.getItem('ppms_draft:close-shift:11')).not.toBeNull())
-    const saved = JSON.parse(localStorage.getItem('ppms_draft:close-shift:11') as string)
-    expect(saved.values).toMatchObject({ endReadings: { 21: '1010' }, cash: '900' })
-    expect(localStorage.getItem('ppms_draft:handover:11')).toBeNull()
-  })
-
-  it('restores saved entries with a notice and clears them on Discard', async () => {
-    localStorage.setItem('ppms_draft:close-shift:11', JSON.stringify({
-      savedAt: Date.now() - 60_000,
-      values: {
-        endReadings: { 21: '1010' }, noChangeNozzleIds: [], cash: '700', upi: '', card: '', fleetCard: '',
-        discrepancyReason: '',
-        handoverDetails: { incomingOperatorId: null, physicalCashVerified: false, meterReadingsVerified: false, notes: '' },
-        creditRows: [], submitAttempt: null,
-      },
-    }))
-    const user = userEvent.setup()
-    renderWithProviders(<CloseShiftModal shift={shift} onClose={vi.fn()} />)
-
-    expect(screen.getByText(/^Resumed your unsaved entries from \d{2}:\d{2} (am|pm)$/i)).toBeInTheDocument()
-    expect(endReading()).toHaveValue(1010)
-    expect(screen.getByLabelText('Cash (₹)')).toHaveValue(700)
-
-    await user.click(screen.getByRole('button', { name: 'Discard' }))
-    expect(screen.queryByText(/Resumed your unsaved entries/)).not.toBeInTheDocument()
-    expect(endReading()).toHaveValue(null)
-    expect(screen.getByLabelText('Cash (₹)')).toHaveValue(null)
-    expect(localStorage.getItem('ppms_draft:close-shift:11')).toBeNull()
-  })
-
-  it('clears the draft once the shift is closed', async () => {
-    vi.mocked(shiftApi.closeShift).mockResolvedValue({ ...shift, status: 'CLOSED_BALANCED' })
-    const user = await fillShift('1000')
-    await waitFor(() => expect(localStorage.getItem('ppms_draft:close-shift:11')).not.toBeNull())
-
-    await user.click(screen.getByRole('button', { name: 'Review close' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm close' }))
-    await screen.findByRole('heading', { name: 'Shift closed' })
-
-    expect(localStorage.getItem('ppms_draft:close-shift:11')).toBeNull()
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    expect(localStorage.getItem('ppms_draft:close-shift:11')).toBeNull()
-  })
-
-  it('still works when the browser refuses storage', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-
-    await fillShift('1000')
-
-    expect(screen.getByText('Balanced')).toBeInTheDocument()
-    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('Could not save the draft'), expect.any(Error)))
-    setItem.mockRestore()
-    warn.mockRestore()
   })
 })

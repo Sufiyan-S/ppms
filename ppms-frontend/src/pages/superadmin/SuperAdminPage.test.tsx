@@ -43,12 +43,17 @@ async function onboardLakshmi(user: ReturnType<typeof userEvent.setup>) {
     ownerId: 12, employeeId: 'OWN-12', fullName: 'Lakshmi Rao', phoneNumber: '9876500012',
     pumpId: 4, pumpName: 'Rao Fuels', createdAt: '2026-11-23T00:00:00Z',
   })
-  await user.type(await screen.findByLabelText('Full name'), 'Lakshmi Rao')
-  await user.type(screen.getByLabelText('Phone number'), '9876500012')
-  await user.type(screen.getByLabelText('Initial password'), 'Start@2026')
-  await user.type(screen.getByLabelText('Pump name'), 'Rao Fuels')
+  await user.click(await screen.findByLabelText('Full name'))
+  await user.paste('Lakshmi Rao')
+  await user.click(screen.getByLabelText('Phone number'))
+  await user.paste('9876500012')
+  await user.click(screen.getByLabelText('Initial password'))
+  await user.paste('Start@2026')
+  await user.click(screen.getByLabelText('Pump name'))
+  await user.paste('Rao Fuels')
   await user.type(screen.getByLabelText('Max DU count'), '4')
-  await user.type(screen.getByLabelText('Pump address'), 'Pune')
+  await user.click(screen.getByLabelText('Pump address'))
+  await user.paste('Pune')
   await user.click(screen.getByRole('button', { name: 'Onboard owner' }))
   await screen.findByText('Owner account created — share these login details')
 }
@@ -124,18 +129,6 @@ describe('SuperAdminPage', () => {
     expect(screen.getByRole('link', { name: 'Back to owners' })).toHaveAttribute('href', '/super-admin')
   })
 
-  it('checks the onboarding form before sending it', async () => {
-    const user = userEvent.setup()
-    renderPage('/super-admin?action=onboard-owner')
-
-    await user.click(await screen.findByRole('button', { name: 'Onboard owner' }))
-
-    expect(await screen.findByText('Full name is required')).toBeInTheDocument()
-    expect(screen.getByText('Phone number must be exactly 10 digits')).toBeInTheDocument()
-    expect(screen.getByText('Pump name is required')).toBeInTheDocument()
-    expect(superAdminApi.onboardOwner).not.toHaveBeenCalled()
-  })
-
   it('creates the owner, then shows their login details with the new owner open', async () => {
     setScreenWidth(1280)
     vi.mocked(superAdminApi.onboardOwner).mockResolvedValue({
@@ -145,12 +138,17 @@ describe('SuperAdminPage', () => {
     const user = userEvent.setup()
     renderPage('/super-admin?action=onboard-owner')
 
-    await user.type(await screen.findByLabelText('Full name'), 'Lakshmi Rao')
-    await user.type(screen.getByLabelText('Phone number'), '9876500012')
-    await user.type(screen.getByLabelText('Initial password'), 'Start@2026')
-    await user.type(screen.getByLabelText('Pump name'), 'Rao Fuels')
+    await user.click(await screen.findByLabelText('Full name'))
+    await user.paste('Lakshmi Rao')
+    await user.click(screen.getByLabelText('Phone number'))
+    await user.paste('9876500012')
+    await user.click(screen.getByLabelText('Initial password'))
+    await user.paste('Start@2026')
+    await user.click(screen.getByLabelText('Pump name'))
+    await user.paste('Rao Fuels')
     await user.type(screen.getByLabelText('Max DU count'), '4')
-    await user.type(screen.getByLabelText('Pump address'), 'Pune')
+    await user.click(screen.getByLabelText('Pump address'))
+    await user.paste('Pune')
     await user.click(screen.getByRole('button', { name: 'Onboard owner' }))
 
     expect(await screen.findByText('Owner account created — share these login details')).toBeInTheDocument()

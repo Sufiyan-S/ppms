@@ -17,12 +17,17 @@ import { MoneyText } from '../../components/AmountText'
 import { PageSection } from '../../components/layout/PageSection'
 import { useIsPhone } from '../../hooks/useIsPhone'
 
+function totalCost(delivery: AncillaryStockDelivery): number | null {
+  return delivery.costPricePerUnit == null ? null : delivery.costPricePerUnit * delivery.quantityUnits
+}
+
 export function StockInTab({
-  pumpId, products, isManagerOrAbove, isRecording, onRecordClosed, onRefresh,
+  pumpId, products, canRecordStockIn, canViewCost, isRecording, onRecordClosed, onRefresh,
 }: {
   pumpId: number
   products: AncillaryProduct[]
-  isManagerOrAbove: boolean
+  canRecordStockIn: boolean
+  canViewCost: boolean
   isRecording: boolean
   onRecordClosed: () => void
   onRefresh: () => void
@@ -48,11 +53,11 @@ export function StockInTab({
           <span className="min-w-0">
             <span className="block font-medium text-ink">{productName(d)}</span>
             <span className="block text-xs text-ink-3">
-              {fmtDate(d.deliveryDate)} · {d.quantityUnits} × <MoneyText value={d.costPricePerUnit} />
+              {fmtDate(d.deliveryDate)} · {d.quantityUnits}{canViewCost && <> × <MoneyText value={d.costPricePerUnit} /></>}
               {d.invoiceReference && ` · ${d.invoiceReference}`}
             </span>
           </span>
-          <MoneyText value={d.costPricePerUnit * d.quantityUnits} className="font-semibold text-ink" />
+          {canViewCost && <MoneyText value={totalCost(d)} className="font-semibold text-ink" />}
         </span>
       ),
     },
@@ -68,17 +73,19 @@ export function StockInTab({
       </div>
     ) },
     { key: 'qty', header: t('fields.qty'), numeric: true, className: 'px-5 font-medium', cell: (d) => d.quantityUnits },
-    { key: 'costPerUnit', header: t('stockInTab.costPerUnit'), numeric: true, className: 'px-5', cell: (d) => <MoneyText value={d.costPricePerUnit} /> },
-    { key: 'totalCost', header: t('stockInTab.totalCost'), numeric: true, className: 'px-5 font-medium', cell: (d) => <MoneyText value={d.costPricePerUnit * d.quantityUnits} /> },
+    ...(canViewCost ? [
+      { key: 'costPerUnit', header: t('stockInTab.costPerUnit'), numeric: true, className: 'px-5', cell: (d: AncillaryStockDelivery) => <MoneyText value={d.costPricePerUnit} /> },
+      { key: 'totalCost', header: t('stockInTab.totalCost'), numeric: true, className: 'px-5 font-medium', cell: (d: AncillaryStockDelivery) => <MoneyText value={totalCost(d)} /> },
+    ] : []),
     { key: 'invoice', header: t('stockInTab.invoice'), className: 'px-5 text-ink-3', cell: (d) => d.invoiceReference ?? '—' },
     { key: 'type', header: t('fields.type'), className: 'px-5', cell: (d) => d.isBackfilled && <StatusBadge tone="info" icon={History} label={t('fields.backfilled')} /> },
   ]
 
   return (
     <div className="flex flex-col gap-(--density-gap)">
-      {!isManagerOrAbove && (
+      {!canRecordStockIn && (
         <div className="ui-alert ui-alert-warning text-sm">
-          {t('stockInTab.onlyManagers')}
+          {t('stockInTab.onlyOwnerOrAdmin')}
         </div>
       )}
 

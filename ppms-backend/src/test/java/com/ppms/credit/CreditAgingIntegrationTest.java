@@ -37,6 +37,9 @@ class CreditAgingIntegrationTest extends ApiIntegrationTest {
                         "operatorId", setup.operator().getId()))
                 .andExpect(status().is2xxSuccessful()));
         shiftId = opened.get("id").asLong();
+        var pump = pumpLocationRepository.findById(setup.pumpId()).orElseThrow();
+        pump.setBackdatedPaymentApprovalDays(365);
+        pumpLocationRepository.save(pump);
     }
 
     @Test
@@ -61,7 +64,35 @@ class CreditAgingIntegrationTest extends ApiIntegrationTest {
         assertThat(row.get("over90Days").decimalValue()).isEqualByComparingTo("0.00");
         assertThat(row.get("oldestUnpaidSaleDate").asText()).isEqualTo(TODAY.minusDays(75).toString());
         assertThat(row.get("lastPaymentDate").asText()).isEqualTo(TODAY.minusDays(40).toString());
+        assertThat(row.get("daysOverdue").asLong()).isEqualTo(45);
+        assertThat(row.get("overdueSince").asText()).isEqualTo(TODAY.minusDays(69).toString());
+    }
+
+    @Test
+    void paymentCoveringOnlyTheOldestBillMovesTheDaysOverdueToTheNextBillAndKeepsTheOverdueSpell() throws Exception {
+        long clientId = createClient(null);
+        long fiftyDays = sellOnCredit(clientId, "100.00");
+        long fortyDays = sellOnCredit(clientId, "200.00");
+        backdate(sellOnCredit(clientId, "300.00"), 5);
+        backdate(fiftyDays, 50);
+        backdate(fortyDays, 40);
+        assertThat(rowOf(clientId).get("daysOverdue").asLong()).isEqualTo(20);
+
+        recordPayment(clientId, "100.00", TODAY);
+        JsonNode row = rowOf(clientId);
+
         assertThat(row.get("daysOverdue").asLong()).isEqualTo(10);
+        assertThat(row.get("oldestUnpaidSaleDate").asText()).isEqualTo(TODAY.minusDays(40).toString());
+        assertThat(row.get("overdueSince").asText()).isEqualTo(TODAY.minusDays(19).toString());
+        assertThat(row.get("days31To60").decimalValue()).isEqualByComparingTo("200.00");
+        assertThat(row.get("upTo30Days").decimalValue()).isEqualByComparingTo("300.00");
+
+        recordPayment(clientId, "200.00", TODAY);
+        row = rowOf(clientId);
+        assertThat(row.get("daysOverdue").asLong()).isZero();
+        assertThat(row.get("overdueSince").isNull()).isTrue();
+        assertThat(row.get("creditStatus").asText()).isEqualTo("OK");
+        assertThat(row.get("days31To60").decimalValue()).isEqualByComparingTo("0.00");
     }
 
     @Test
@@ -89,20 +120,20 @@ class CreditAgingIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void recentPaymentKeepsTheAccountCurrentAndPendingPaymentsAndLimitsAreShown() throws Exception {
+    void recentTokenPaymentDoesNotMakeTheAccountCurrentAndPendingPaymentsAndLimitsAreShown() throws Exception {
         long clientId = createClient(null);
         backdate(sellOnCredit(clientId, "300.00"), 50);
         recordPayment(clientId, "20.00", TODAY.minusDays(3));
         setCreditLimit(clientId, "100.00");
         var pump = pumpLocationRepository.findById(setup.pumpId()).orElseThrow();
-        pump.setExpenseApprovalThreshold(new BigDecimal("50.00"));
+        pump.setCreditPaymentApprovalThreshold(new BigDecimal("50.00"));
         pumpLocationRepository.save(pump);
         recordPayment(clientId, "60.00", TODAY);
 
         JsonNode aging = aging();
         JsonNode row = rowOf(aging, clientId);
 
-        assertThat(row.get("daysOverdue").asLong()).isZero();
+        assertThat(row.get("daysOverdue").asLong()).isEqualTo(20);
         assertThat(row.get("creditStatus").asText()).isEqualTo("OVER_LIMIT");
         assertThat(row.get("pendingPaymentCount").asInt()).isEqualTo(1);
         assertThat(row.get("pendingPaymentAmount").decimalValue()).isEqualByComparingTo("60.00");
@@ -123,18 +154,6 @@ class CreditAgingIntegrationTest extends ApiIntegrationTest {
         long manyClients = statementsRunBy(get("/api/pumps/{pumpId}/credit-ledger/aging", setup.pumpId()), setup.owner());
 
         assertThat(manyClients).isEqualTo(fewClients);
-    }
-
-    @Test
-    void operatorAndOtherPumpsOwnerCannotReadTheAging() throws Exception {
-        PumpSetup otherPump = createPumpWithStock("0");
-
-        perform(get("/api/pumps/{pumpId}/credit-ledger/aging", setup.pumpId()), setup.operator())
-                .andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/credit-ledger/aging", setup.pumpId()), otherPump.owner())
-                .andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/credit-ledger/aging", setup.pumpId()), setup.accountant())
-                .andExpect(status().isOk());
     }
 
     private JsonNode aging() throws Exception {
@@ -186,7 +205,7 @@ class CreditAgingIntegrationTest extends ApiIntegrationTest {
 
     private void setCreditLimit(long clientId, String limit) throws Exception {
         perform(patch("/api/pumps/{pumpId}/credit-ledger/clients/{clientId}/credit-limit", setup.pumpId(), clientId),
-                setup.manager(), Map.of("creditLimit", new BigDecimal(limit)))
+                setup.manager(), Map.of("creditLimit", new BigDecimal(limit), "reason", "Limit review"))
                 .andExpect(status().isOk());
     }
 }

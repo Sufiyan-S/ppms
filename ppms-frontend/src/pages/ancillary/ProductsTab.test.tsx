@@ -59,15 +59,16 @@ describe('ProductsTab card header', () => {
 })
 
 describe('ProductsTab price and margin', () => {
-  it('shows the selling price per unit with the margin over the buy price', () => {
-    renderAs('MANAGER')
+  it('shows the selling price per unit with the margin over the buy price, and No sales today when nothing has sold', () => {
+    renderAs('OWNER')
     expect(within(card()).getByText('₹450.00')).toBeInTheDocument()
     expect(within(card()).getByText(/^Margin/)).toHaveTextContent('Margin ₹90.00 · 20%')
     expect(within(card()).getByText(/^Buy/)).toHaveTextContent('Buy ₹360.00/unit · Stock value ₹4,320.00')
+    expect(within(card()).getByText('No sales today')).toBeInTheDocument()
   })
 
   it('values the stock batch by batch at each batch\'s buy price', () => {
-    renderAs('MANAGER', [{ ...product, currentStockUnits: 19, fifoCostPricePerUnit: 200, activeFifoLots: [
+    renderAs('ADMIN', [{ ...product, currentStockUnits: 19, fifoCostPricePerUnit: 200, activeFifoLots: [
       { remainingQuantity: 4, originalQuantity: 10, costPricePerUnit: 200 },
       { remainingQuantity: 15, originalQuantity: 15, costPricePerUnit: 200 },
     ] }])
@@ -75,7 +76,7 @@ describe('ProductsTab price and margin', () => {
   })
 
   it('says in words when the price is below the buy price', () => {
-    renderAs('MANAGER', [{ ...product, fifoCostPricePerUnit: 500 }])
+    renderAs('OWNER', [{ ...product, fifoCostPricePerUnit: 500 }])
     expect(within(card()).getByText(/^Below cost/)).toHaveTextContent('Below cost −₹50.00 · −11.1%')
   })
 
@@ -87,6 +88,17 @@ describe('ProductsTab price and margin', () => {
     expect(screen.queryByText(/Stock value/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sell' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Stock in/ })).not.toBeInTheDocument()
+    expect(within(card()).getByRole('button', { name: 'Inventory' })).toBeInTheDocument()
+  })
+
+  it('hides the margin, the buy price and Stock in from a manager, leaving Sell and Inventory', () => {
+    renderAs('MANAGER', [{ ...product, fifoCostPricePerUnit: null }])
+    expect(within(card()).getByText('₹450.00')).toBeInTheDocument()
+    expect(screen.queryByText(/Margin/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Buy/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Stock value/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Stock in/ })).not.toBeInTheDocument()
+    expect(within(card()).getByRole('button', { name: 'Sell' })).toBeInTheDocument()
     expect(within(card()).getByRole('button', { name: 'Inventory' })).toBeInTheDocument()
   })
 })
@@ -153,7 +165,7 @@ describe('ProductsTab stock', () => {
 
   it('opens the stock delivery dialog for the card\'s product from a compact Stock in beside the primary Sell', async () => {
     const user = userEvent.setup()
-    renderAs('MANAGER')
+    renderAs('ADMIN')
     const stockIn = within(card()).getByRole('button', { name: `Stock in for ${TITLE}` })
     expect(stockIn).toHaveTextContent('Stock in')
     expect(stockIn).toHaveClass('ui-btn-compact', 'ui-btn-secondary')
@@ -163,7 +175,7 @@ describe('ProductsTab stock', () => {
   })
 
   it('blocks Sell and Stock in on a disabled product', () => {
-    renderAs('MANAGER', [{ ...product, status: 'INACTIVE' }])
+    renderAs('ADMIN', [{ ...product, status: 'INACTIVE' }])
     expect(within(card()).getByRole('button', { name: 'Sell' })).toHaveAccessibleDescription('This product is disabled. Enable it to sell or stock in.')
     expect(within(card()).getByRole('button', { name: `Stock in for ${TITLE}` })).toBeDisabled()
   })
@@ -175,10 +187,6 @@ describe('ProductsTab sold today', () => {
     expect(within(card()).getByText('Sold today: 3 · ₹750.00')).toBeInTheDocument()
   })
 
-  it('says No sales today when nothing has sold', () => {
-    renderAs('MANAGER')
-    expect(within(card()).getByText('No sales today')).toBeInTheDocument()
-  })
 })
 
 describe('ProductsTab card menu', () => {

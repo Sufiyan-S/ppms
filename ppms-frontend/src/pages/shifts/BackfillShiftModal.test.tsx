@@ -4,17 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fuelPriceApi } from '../../api/fuelPriceApi'
 import { pumpApi } from '../../api/pumpApi'
 import { shiftDefinitionApi } from '../../api/shiftDefinitionApi'
+import { shiftApi } from '../../api/shiftApi'
 import { userApi } from '../../api/userApi'
 import type { StaffMember } from '../../api/userApi'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import type { DUOption } from '../../types/shift'
 import BackfillShiftModal from './BackfillShiftModal'
 
-vi.mock('../../api/shiftApi', () => ({ shiftApi: { backfillShift: vi.fn() } }))
+vi.mock('../../api/shiftApi', () => ({ shiftApi: { backfillShift: vi.fn(), getBackfillNeighbourReadings: vi.fn() } }))
 vi.mock('../../api/shiftDefinitionApi', () => ({ shiftDefinitionApi: { getForDate: vi.fn() } }))
-vi.mock('../../api/userApi', () => ({ userApi: { getOperators: vi.fn() } }))
+vi.mock('../../api/userApi', () => ({ userApi: { getStaff: vi.fn() } }))
 vi.mock('../../api/fuelPriceApi', () => ({ fuelPriceApi: { getForDate: vi.fn() } }))
-vi.mock('../../api/pumpApi', () => ({ pumpApi: { getCreditClients: vi.fn(), getDUs: vi.fn() } }))
+vi.mock('../../api/pumpApi', () => ({ pumpApi: { getCreditClients: vi.fn(), getDUs: vi.fn(), getMyPumps: vi.fn().mockResolvedValue([]) } }))
 
 const du: DUOption = {
   id: 5, pumpId: 3, duNumber: 1, name: 'DU 1', status: 'ACTIVE',
@@ -32,11 +33,47 @@ describe('BackfillShiftModal', () => {
   beforeEach(() => {
     vi.mocked(pumpApi.getDUs).mockResolvedValue([du])
     vi.mocked(pumpApi.getCreditClients).mockResolvedValue([])
-    vi.mocked(userApi.getOperators).mockResolvedValue([operator])
+    vi.mocked(userApi.getStaff).mockResolvedValue([operator])
     vi.mocked(shiftDefinitionApi.getForDate).mockResolvedValue([
       { id: 2, name: 'Morning', windowLabel: '06:00–14:00' },
     ] as never)
     vi.mocked(fuelPriceApi.getForDate).mockResolvedValue([{ fuelType: 'PETROL', pricePerUnit: 100 }])
+    vi.mocked(shiftApi.getBackfillNeighbourReadings).mockResolvedValue({
+      previousClosingReading: null, previousShiftDate: null, nextOpeningReading: null, nextShiftDate: null,
+    })
+  })
+
+  it('lists operators who have since left and shows where the neighbouring shifts left the meter', async () => {
+    const user = userEvent.setup()
+    vi.mocked(userApi.getStaff).mockResolvedValue([
+      operator, { ...operator, id: 10, fullName: 'Leela', status: 'INACTIVE' }, { ...operator, id: 11, fullName: 'Mona', role: 'MANAGER' },
+    ])
+    vi.mocked(shiftApi.getBackfillNeighbourReadings).mockResolvedValue({
+      previousClosingReading: 990, previousShiftDate: '2026-11-27', nextOpeningReading: 1010, nextShiftDate: '2026-11-29',
+    })
+    renderWithProviders(<BackfillShiftModal pumpId={3} onClose={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: /Leela/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Mona/ })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^Dispensary unit/ }))
+    await user.click(await screen.findByRole('option', { name: 'DU 1 (DU #1)' }))
+    await user.click(screen.getByRole('button', { name: '#1 · Petrol' }))
+
+    expect(await screen.findByText(/Shift before closed at 990\.000 on 2026-11-27\./)).toHaveTextContent(
+      'Shift after opened at 1,010.000 on 2026-11-29.')
+  })
+
+  it('flags a closing reading above the meter maximum next to the nozzle', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<BackfillShiftModal pumpId={3} onClose={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: /^Dispensary unit/ }))
+    await user.click(await screen.findByRole('option', { name: 'DU 1 (DU #1)' }))
+    await user.click(screen.getByRole('button', { name: '#1 · Petrol' }))
+    await user.type(screen.getByLabelText('Nozzle #1 · Petrol opening reading'), '1000')
+    await user.type(screen.getByLabelText('Nozzle #1 · Petrol closing reading'), '1000000')
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Closing reading is above the meter's maximum of 999999.")
   })
 
   it('lists what is still needed and works out litres × price, total due and the difference as it is typed', async () => {

@@ -23,6 +23,12 @@ public final class ServerTextCodes {
     public static final String ATTENTION_CALIBRATIONS_DUE_SOON = "ATTENTION_CALIBRATIONS_DUE_SOON";
     public static final String ATTENTION_SETUP_INCOMPLETE = "ATTENTION_SETUP_INCOMPLETE";
     public static final String ATTENTION_STALE_FUEL_PRICES = "ATTENTION_STALE_FUEL_PRICES";
+    public static final String ATTENTION_WET_STOCK_LOSS = "ATTENTION_WET_STOCK_LOSS";
+    public static final String ATTENTION_MISSING_DIPS = "ATTENTION_MISSING_DIPS";
+    public static final String ATTENTION_STOCK_SHORTFALL = "ATTENTION_STOCK_SHORTFALL";
+    public static final String ATTENTION_SHORTAGE_CLAIMS_OPEN = "ATTENTION_SHORTAGE_CLAIMS_OPEN";
+    public static final String ATTENTION_PENDING_CASH_DROPS = "ATTENTION_PENDING_CASH_DROPS";
+    public static final String ATTENTION_DAY_CLOSES_UNAPPROVED = "ATTENTION_DAY_CLOSES_UNAPPROVED";
 
     public static final String SETUP_DISPENSERS_MISSING = "SETUP_DISPENSERS_MISSING";
     public static final String SETUP_ACTIVE_NOZZLES = "SETUP_ACTIVE_NOZZLES";
@@ -46,18 +52,34 @@ public final class ServerTextCodes {
 
     public static final String INTEREST_NOT_DUE = "INTEREST_NOT_DUE";
     public static final String INTEREST_CHARGE_DETAILS = "INTEREST_CHARGE_DETAILS";
+    public static final String CREDIT_OPENING_BALANCE = "CREDIT_OPENING_BALANCE";
 
     public static final String COUNTER_SALE_DETAILS = "COUNTER_SALE_DETAILS";
     public static final String COUNTER_SALE_DETAILS_WITH_BILL = "COUNTER_SALE_DETAILS_WITH_BILL";
     public static final String UNKNOWN_STAFF = "UNKNOWN_STAFF";
+    public static final String PAYMENT_REVERSAL_DETAILS = "PAYMENT_REVERSAL_DETAILS";
+    public static final String BOUNCE_CHARGE_DETAILS = "BOUNCE_CHARGE_DETAILS";
 
     public static final String STALE_DRAIN_RECORDED = "STALE_DRAIN_RECORDED";
     public static final String STALE_SHIFT_BACKFILLED = "STALE_SHIFT_BACKFILLED";
     public static final String STALE_SHIFT_CLOSED = "STALE_SHIFT_CLOSED";
     public static final String STALE_CASH_RECOVERED = "STALE_CASH_RECOVERED";
     public static final String STALE_PRODUCT_COST_CORRECTED = "STALE_PRODUCT_COST_CORRECTED";
+    public static final String STALE_COUNTER_SALE_RECORDED = "STALE_COUNTER_SALE_RECORDED";
     public static final String STALE_DIP_CHECK_RECORDED = "STALE_DIP_CHECK_RECORDED";
     public static final String STALE_FUEL_COST_CORRECTED = "STALE_FUEL_COST_CORRECTED";
+    public static final String STALE_DELIVERY_CHANGED = "STALE_DELIVERY_CHANGED";
+    public static final String STALE_EXPENSE_CHANGED = "STALE_EXPENSE_CHANGED";
+    public static final String STALE_CREDIT_PAYMENT_CHANGED = "STALE_CREDIT_PAYMENT_CHANGED";
+    public static final String STALE_SETTLEMENT_CHANGED = "STALE_SETTLEMENT_CHANGED";
+    public static final String STALE_METER_AMENDED = "STALE_METER_AMENDED";
+    public static final String STALE_DISCREPANCY_RESOLVED = "STALE_DISCREPANCY_RESOLVED";
+    public static final String STALE_DAY_REOPENED = "STALE_DAY_REOPENED";
+    public static final String STALE_SHIFT_AMENDED = "STALE_SHIFT_AMENDED";
+    public static final String STALE_PAYROLL_PAID = "STALE_PAYROLL_PAID";
+    public static final String STALE_CREDIT_ACCOUNT_CHANGED = "STALE_CREDIT_ACCOUNT_CHANGED";
+    public static final String STALE_EXPENSE_VOIDED = "STALE_EXPENSE_VOIDED";
+    public static final String STALE_CHARGEBACK_RECORDED = "STALE_CHARGEBACK_RECORDED";
 
     public static final String PERIOD_DAY_END = "PERIOD_DAY_END";
     public static final String PERIOD_DAY_END_UP_TO = "PERIOD_DAY_END_UP_TO";

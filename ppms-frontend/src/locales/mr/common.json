@@ -130,7 +130,16 @@
     "shopSale": "दुकान विक्री",
     "interest": "व्याज",
     "paid": "भरले",
-    "overdue": "वेळ उलटली"
+    "overdue": "वेळ उलटली",
+    "reversed": "उलटवले",
+    "paymentReversal": "पेमेंट उलटवले",
+    "bounceCharge": "बाउन्स शुल्क",
+    "demo": "डेमो",
+    "openingBalance": "सुरुवातीची थकबाकी",
+    "creditNote": "क्रेडिट नोट",
+    "writeOff": "निर्लेखित",
+    "depositApplied": "डिपॉझिट वापरले",
+    "advanceRefund": "ॲडव्हान्स परतावा"
   },
   "passwordInput": {
     "show": "पासवर्ड दाखवा"
@@ -153,7 +162,8 @@
     "FLEET_CARD": "फ्लीट कार्ड",
     "CREDIT": "क्रेडिट",
     "BANK_TRANSFER": "बँक ट्रान्सफर",
-    "OTHER": "इतर"
+    "OTHER": "इतर",
+    "CHEQUE": "चेक"
   },
   "notices": {
     "noPumpTitle": "कोणताही पंप निवडलेला नाही",
@@ -184,5 +194,16 @@
   "loadError": {
     "message": "हे लोड झाले नाही. कनेक्शन तपासा आणि पुन्हा प्रयत्न करा."
   },
-  "duNumber": "DU #{{number}}"
+  "duNumber": "DU #{{number}}",
+  "cashCount": {
+    "note": "₹{{value}}",
+    "noteCount": "{{note}} च्या नोटांची संख्या",
+    "addNote": "एक {{note}} ची नोट वाढवा",
+    "removeNote": "एक {{note}} ची नोट कमी करा",
+    "coins": "नाणी",
+    "coinsAmount": "नाणी रुपयांत",
+    "total": "एकूण मोजणी",
+    "typeTotal": "फक्त एकूण रक्कम लिहा",
+    "countNotes": "नोटा मोजून भरा"
+  }
 }

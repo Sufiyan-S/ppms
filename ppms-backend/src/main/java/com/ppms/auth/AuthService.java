@@ -39,7 +39,8 @@ public class AuthService {
      * @param ipAddress The caller's IP address — used for rate-limit tracking and audit. May be null.
      */
     public LoginResult login(LoginRequest request, String ipAddress) {
-        rateLimiterService.checkLoginAllowed(request.getPhoneNumber(), ipAddress);
+        Long attemptId = rateLimiterService.startLoginAttempt(request.getPhoneNumber(),
+                ClientIpResolver.rateLimitKey(ipAddress));
 
         try {
             // Spring Security verifies phone + password against the DB
@@ -50,6 +51,7 @@ public class AuthService {
                     )
             );
 
+            rateLimiterService.markLoginSucceeded(attemptId);
             User user = (User) auth.getPrincipal();
             String token = jwtService.generateAccessToken(user);
             IssuedRefreshToken refreshToken = refreshTokenService.startSession(user);

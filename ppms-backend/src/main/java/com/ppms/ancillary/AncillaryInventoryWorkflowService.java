@@ -1,5 +1,9 @@
 package com.ppms.ancillary;
 
+import com.ppms.fleet.PendingVehicleUsage;
+import com.ppms.fleet.VehicleCreditCheck;
+import com.ppms.fleet.VehicleCreditDecision;
+import com.ppms.fleet.VehicleCreditInput;
 import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.time.BusinessClock;
@@ -13,7 +17,11 @@ import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.credit.CreditAccountPolicyService;
 import com.ppms.credit.CreditClient;
 import com.ppms.credit.CreditClientRepository;
+import com.ppms.credit.CreditInterestService;
+import com.ppms.dayclose.ClosedDayGuard;
 import com.ppms.invoice.GstFields;
+import com.ppms.pump.PumpLocation;
+import com.ppms.pump.PumpLocationRepository;
 import com.ppms.report.BalanceSheetStalenessService;
 import com.ppms.report.StaleReasons;
 import com.ppms.transaction.TransactionPaymentMode;
@@ -53,6 +61,10 @@ public class AncillaryInventoryWorkflowService {
     private final AuditService auditService;
     private final BusinessClock businessClock;
     private final BalanceSheetStalenessService balanceSheetStalenessService;
+    private final PumpLocationRepository pumpLocationRepository;
+    private final ClosedDayGuard closedDayGuard;
+    private final VehicleCreditCheck vehicleCreditCheck;
+    private final CreditInterestService creditInterestService;
 
     @Transactional
     public AncillaryProduct createProduct(Long pumpId, CreateProductRequest request, User currentUser) {
@@ -109,18 +121,43 @@ public class AncillaryInventoryWorkflowService {
         return productRepository.save(product);
     }
 
+    /**
+     * A price takes effect now, or from the start of an earlier day given as effectiveFrom, so a sale of that day can
+     * be backfilled at the price it was sold at. Sales already recorded keep the price they were sold at.
+     */
     @Transactional
     public AncillaryProductPrice setPrice(Long pumpId, Long productId, SetProductPriceRequest request, User currentUser) {
         AncillaryProduct product = accessService.requireProductForPump(productId, pumpId);
-        return priceRepository.save(newPrice(product, request.getPricePerUnit(), currentUser));
+        LocalDate today = businessClock.today();
+        LocalDate effectiveDay = request.getEffectiveFrom();
+        if (effectiveDay != null && effectiveDay.isAfter(today)) {
+            throw new BusinessException(ErrorCodes.PRODUCT_PRICE_EFFECTIVE_DATE_IN_FUTURE,
+                    Map.of("effectiveFrom", effectiveDay.toString()),
+                    "A price can take effect from today or an earlier day, not from " + effectiveDay + ".");
+        }
+        boolean backdated = effectiveDay != null && effectiveDay.isBefore(today);
+        OffsetDateTime effectiveFrom = backdated ? businessClock.startOfDay(effectiveDay) : businessClock.now();
+        AncillaryProductPrice price = priceRepository.save(newPrice(product, request.getPricePerUnit(), effectiveFrom,
+                currentUser));
+        if (backdated) {
+            auditService.log(pumpId, AuditAction.ANCILLARY_PRICE_OVERRIDDEN, "AncillaryProduct", product.getId().toString(),
+                    "Selling price of '" + product.getName() + "' set to ₹" + price.getPricePerUnit()
+                            + " effective from " + effectiveDay, currentUser);
+        }
+        return price;
     }
 
     private AncillaryProductPrice newPrice(AncillaryProduct product, BigDecimal pricePerUnit, User currentUser) {
+        return newPrice(product, pricePerUnit, businessClock.now(), currentUser);
+    }
+
+    private AncillaryProductPrice newPrice(AncillaryProduct product, BigDecimal pricePerUnit, OffsetDateTime effectiveFrom,
+                                           User currentUser) {
         return AncillaryProductPrice.builder()
                 .productId(product.getId())
                 .pumpId(product.getPumpId())
                 .pricePerUnit(pricePerUnit.setScale(2, RoundingMode.HALF_UP))
-                .effectiveFrom(businessClock.now())
+                .effectiveFrom(effectiveFrom)
                 .setByUserId(currentUser.getId())
                 .build();
     }
@@ -134,20 +171,29 @@ public class AncillaryInventoryWorkflowService {
                     "Product '" + product.getName() + "' is INACTIVE. Re-activate it before recording a delivery.");
         }
 
+        closedDayGuard.requireOpen(pumpId, request.getDeliveryDate());
         // Mark as backfilled when the delivery date is before today — historical entry.
         boolean isBackfilled = request.getDeliveryDate().isBefore(businessClock.today());
+        String invoiceReference = GstFields.trimmedOrNull(request.getInvoiceReference());
+        PurchaseGst purchaseGst = request.getGst() == null ? null : PurchaseGst.of(request.getGst(),
+                pumpLocationRepository.findById(pumpId).map(PumpLocation::getGstin).orElse(null), invoiceReference,
+                businessClock.today());
 
-        AncillaryStockDelivery delivery = deliveryRepository.save(AncillaryStockDelivery.builder()
+        AncillaryStockDelivery newDelivery = AncillaryStockDelivery.builder()
                 .productId(product.getId())
                 .pumpId(pumpId)
                 .quantityUnits(request.getQuantityUnits())
                 .costPricePerUnit(request.getCostPricePerUnit().setScale(2, RoundingMode.HALF_UP))
                 .deliveryDate(request.getDeliveryDate())
-                .invoiceReference(request.getInvoiceReference() != null ? request.getInvoiceReference().trim() : null)
+                .invoiceReference(invoiceReference)
                 .notes(request.getNotes())
                 .loggedByUserId(currentUser.getId())
                 .isBackfilled(isBackfilled)
-                .build());
+                .build();
+        if (purchaseGst != null) {
+            purchaseGst.applyTo(newDelivery);
+        }
+        AncillaryStockDelivery delivery = deliveryRepository.save(newDelivery);
 
         AncillaryStockLot lot = lotRepository.save(AncillaryStockLot.builder()
                 .deliveryId(delivery.getId())
@@ -168,7 +214,8 @@ public class AncillaryInventoryWorkflowService {
                 "AncillaryStockDelivery", delivery.getId().toString(),
                 (delivery.isBackfilled() ? "Backfilled stock delivery: " : "Stock delivery: ")
                 + product.getName() + " × " + request.getQuantityUnits() +
-                " units at ₹" + delivery.getCostPricePerUnit() + "/unit",
+                " units at ₹" + delivery.getCostPricePerUnit() + "/unit"
+                + (purchaseGst != null ? ", GST input ₹" + purchaseGst.totalGst() + " from " + purchaseGst.supplierGstin() : ""),
                 currentUser);
 
         return DeliveryResult.builder()
@@ -181,10 +228,7 @@ public class AncillaryInventoryWorkflowService {
     @Transactional
     public SaleResult recordSale(Long pumpId, RecordAncillarySaleRequest request, User currentUser) {
         AncillaryProduct product = accessService.requireProductForPumpForUpdate(request.getProductId(), pumpId);
-        if (product.getStatus() == AncillaryProductStatus.INACTIVE) {
-            throw new BusinessException(ErrorCodes.PRODUCT_INACTIVE_FOR_SALE, Map.of("productName", product.getName()),
-                    "Product '" + product.getName() + "' is INACTIVE and cannot be sold.");
-        }
+        requireSellable(product);
         if (request.getClientId() != null && !creditClientRepository.existsByIdAndPumpId(request.getClientId(), pumpId)) {
             throw new ResourceNotFoundException(EntityType.CREDIT_CLIENT, "Credit client not found");
         }
@@ -200,17 +244,22 @@ public class AncillaryInventoryWorkflowService {
 
         BigDecimal sellingPrice = resolveSellingPrice(pumpId, product, request.getSellingPricePerUnit(), currentUser);
         LocalDate today = businessClock.today();
+        closedDayGuard.requireOpen(pumpId, today);
         validateCreditSale(pumpId, creditClient, sellingPrice, request.getQuantityUnits());
+        VehicleCreditDecision vehicle = checkVehicle(creditClient, new VehicleCreditInput(request.getVehicleId(),
+                request.getVehicleRegistration(), request.getDriverName(), request.getDriverPhone()),
+                sellingPrice, request.getQuantityUnits(), today);
 
-        AncillarySale sale = saleRepository.save(newSale(pumpId, product, request.getQuantityUnits(), sellingPrice,
-                request.getPaymentMode(), clientNameOf(creditClient, request.getClientName()), request.getBillNo(),
-                request.getNotes(), currentUser)
+        AncillarySale sale = saleRepository.save(withVehicle(newSale(pumpId, product, request.getQuantityUnits(),
+                sellingPrice, request.getPaymentMode(), clientNameOf(creditClient, request.getClientName()),
+                request.getBillNo(), request.getNotes(), currentUser), vehicle)
                 .clientId(request.getClientId())
                 .saleDate(today)
                 .build());
 
         deductFromLots(product.getId(), sale.getId(), request.getQuantityUnits());
         CashEvent cashEvent = reduceStockAndRecordCash(product, sale, "Counter sale: ", today, currentUser);
+        markSaleDayStale(product, sale);
 
         auditService.log(pumpId, AuditAction.ANCILLARY_SALE_RECORDED,
                 "AncillarySale", sale.getId().toString(),
@@ -236,6 +285,15 @@ public class AncillaryInventoryWorkflowService {
                 .orElseThrow(() -> new BusinessException(ErrorCodes.PRODUCT_SELLING_PRICE_NOT_SET,
                         Map.of("productName", product.getName()),
                         "No selling price is set for '" + product.getName() + "'. Set a price before recording a sale."));
+        return priceAllowedFor(pumpId, product, configuredPrice, requestedPrice, currentUser);
+    }
+
+    /** No requested price, or the configured one, sells at the configured price; any other price needs an Owner or Admin. */
+    private BigDecimal priceAllowedFor(Long pumpId, AncillaryProduct product, BigDecimal configuredPrice,
+                                       BigDecimal requestedPrice, User currentUser) {
+        if (requestedPrice == null) {
+            return configuredPrice;
+        }
         BigDecimal requested = requestedPrice.setScale(2, RoundingMode.HALF_UP);
         if (requested.compareTo(configuredPrice) == 0) {
             return configuredPrice;
@@ -261,6 +319,8 @@ public class AncillaryInventoryWorkflowService {
         AncillaryProduct product = accessService.requireProductForPumpForUpdate(
                 accessService.requireProductIdOfLot(lotId, pumpId), pumpId);
         AncillaryStockLot lot = accessService.requireLotForPump(lotId, pumpId);
+        closedDayGuard.requireOpen(pumpId, businessClock.today());
+        int oldRemaining = lot.getRemainingQuantity();
 
         if (request.getRemainingQuantity() != null) {
             int newQty = request.getRemainingQuantity();
@@ -294,6 +354,13 @@ public class AncillaryInventoryWorkflowService {
         }
 
         AncillaryStockLot savedLot = lotRepository.save(lot);
+        if (savedLot.getRemainingQuantity() != oldRemaining) {
+            auditService.log(pumpId, AuditAction.ANCILLARY_LOT_CORRECTED, "AncillaryStockLot", savedLot.getId().toString(),
+                    "Stock of '" + product.getName() + "' lot corrected from " + oldRemaining + " to "
+                            + savedLot.getRemainingQuantity() + " unit(s) left", currentUser);
+            log.info("Ancillary lot stock corrected: pump={}, lot={}, remaining {} -> {}, by={}", pumpId, savedLot.getId(),
+                    oldRemaining, savedLot.getRemainingQuantity(), currentUser.getId());
+        }
         AncillaryStockDelivery delivery = deliveryRepository.findById(savedLot.getDeliveryId()).orElse(null);
         return LotCorrectionResult.builder()
                 .lot(savedLot)
@@ -312,6 +379,7 @@ public class AncillaryInventoryWorkflowService {
         Set<LocalDate> saleDates = saleRepository.findAllById(
                         consumptions.stream().map(AncillaryLotConsumption::getSaleId).collect(Collectors.toSet()))
                 .stream().map(AncillarySale::getSaleDate).collect(Collectors.toSet());
+        closedDayGuard.requireOpen(pumpId, saleDates);
         balanceSheetStalenessService.markDaySheetsStale(pumpId, saleDates,
                 StaleReasons.productCostCorrected(product.getName(), oldCost.toString(), newCost.toString()));
 
@@ -327,8 +395,10 @@ public class AncillaryInventoryWorkflowService {
      * Retroactively records a historical counter sale.
      *
      * Business rules enforced:
+     * 0. The product must be ACTIVE, as for a live sale.
      * 1. saleDate must be strictly before today (IST).
-     * 2. A selling price must have been set on or before saleDate — resolved from price history.
+     * 2. A selling price must have been in effect on saleDate — resolved from price history; only an Owner or Admin
+     *    may record it at a different price, which is audit-logged as for a live sale.
      * 3. At least one active stock lot must have a deliveryDate ≤ saleDate.
      * 4. The total remaining quantity across those historical lots must cover the request.
      * 5. Only ADMIN and OWNER roles are allowed (enforced at the controller layer).
@@ -343,6 +413,7 @@ public class AncillaryInventoryWorkflowService {
                     Map.of(),
                     "Sale date must be strictly in the past. Use the regular Sell button for today's sales.");
         }
+        closedDayGuard.requireOpen(pumpId, request.getSaleDate());
 
         if (request.getClientId() != null && !creditClientRepository.existsByIdAndPumpId(request.getClientId(), pumpId)) {
             throw new ResourceNotFoundException(EntityType.CREDIT_CLIENT, "Credit client not found");
@@ -350,14 +421,19 @@ public class AncillaryInventoryWorkflowService {
         CreditClient creditClient = requireCreditClientForCreditSale(pumpId, request.getPaymentMode(), request.getClientId());
 
         AncillaryProduct product = accessService.requireProductForPumpForUpdate(request.getProductId(), pumpId);
+        requireSellable(product);
 
-        BigDecimal sellingPrice = priceOnDate(product, request.getSaleDate());
+        BigDecimal sellingPrice = priceAllowedFor(pumpId, product, priceOnDate(product, request.getSaleDate()),
+                request.getSellingPricePerUnit(), currentUser);
         List<AncillaryStockLot> historicalLots = lotsCoveringBackfill(product, request);
         validateCreditSale(pumpId, creditClient, sellingPrice, request.getQuantityUnits());
+        VehicleCreditDecision vehicle = checkVehicle(creditClient, new VehicleCreditInput(request.getVehicleId(),
+                request.getVehicleRegistration(), request.getDriverName(), request.getDriverPhone()),
+                sellingPrice, request.getQuantityUnits(), request.getSaleDate());
 
-        AncillarySale sale = saleRepository.save(newSale(pumpId, product, request.getQuantityUnits(), sellingPrice,
-                request.getPaymentMode(), clientNameOf(creditClient, request.getClientName()), request.getBillNo(),
-                request.getNotes(), currentUser)
+        AncillarySale sale = saleRepository.save(withVehicle(newSale(pumpId, product, request.getQuantityUnits(),
+                sellingPrice, request.getPaymentMode(), clientNameOf(creditClient, request.getClientName()),
+                request.getBillNo(), request.getNotes(), currentUser), vehicle)
                 .clientId(request.getClientId())
                 .saleDate(request.getSaleDate())
                 .isBackfilled(true)
@@ -366,6 +442,11 @@ public class AncillaryInventoryWorkflowService {
         deductFromSpecificLots(historicalLots, sale.getId(), request.getQuantityUnits());
         // Dated to the sale day so that day's cash reconciliation includes it.
         CashEvent cashEvent = reduceStockAndRecordCash(product, sale, "Backfilled sale: ", request.getSaleDate(), currentUser);
+        markSaleDayStale(product, sale);
+        if (creditClient != null) {
+            creditInterestService.recalculateChargedInterestFrom(creditClient.getId(), request.getSaleDate(),
+                    "Recalculated after a counter sale dated " + request.getSaleDate(), currentUser);
+        }
 
         log.info("Ancillary sale backfilled: pump={}, productId={}, saleId={}, saleDate={}, units={}, price={}, by={}",
                 pumpId, product.getId(), sale.getId(), request.getSaleDate(),
@@ -385,6 +466,19 @@ public class AncillaryInventoryWorkflowService {
                 .build();
     }
 
+    private static void requireSellable(AncillaryProduct product) {
+        if (product.getStatus() == AncillaryProductStatus.INACTIVE) {
+            throw new BusinessException(ErrorCodes.PRODUCT_INACTIVE_FOR_SALE, Map.of("productName", product.getName()),
+                    "Product '" + product.getName() + "' is INACTIVE and cannot be sold.");
+        }
+    }
+
+    /** The DAY sheet of the sale date shows the day's product sales and their cost. */
+    private void markSaleDayStale(AncillaryProduct product, AncillarySale sale) {
+        balanceSheetStalenessService.markDaySheetsStale(sale.getPumpId(), List.of(sale.getSaleDate()),
+                StaleReasons.counterSaleRecorded(product.getName(), sale.getQuantityUnits()));
+    }
+
     // A price set at any time on the sale date applies to that day's sales.
     private BigDecimal priceOnDate(AncillaryProduct product, LocalDate saleDate) {
         OffsetDateTime endOfSaleDay = saleDate.plusDays(1).atStartOfDay(businessClock.zone()).toOffsetDateTime();
@@ -393,9 +487,9 @@ public class AncillaryInventoryWorkflowService {
                 .map(AncillaryProductPrice::getPricePerUnit)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.PRODUCT_HISTORICAL_PRICE_NOT_SET,
                         Map.of("productName", product.getName(), "saleDate", String.valueOf(saleDate)),
-                        "No selling price was set for '" + product.getName() +
-                        "' on or before " + saleDate +
-                        ". Set a price first (even a historical one) before backfilling this sale."));
+                        "No selling price of '" + product.getName() + "' was in effect on " + saleDate
+                        + ". Set its price with an 'effective from' date on or before " + saleDate
+                        + ", then backfill this sale."));
     }
 
     private List<AncillaryStockLot> lotsCoveringBackfill(AncillaryProduct product, BackfillSaleRequest request) {
@@ -439,6 +533,28 @@ public class AncillaryInventoryWorkflowService {
             return;
         }
         creditAccountPolicyService.validateCreditSaleAllowed(pumpId, creditClient, saleTotal(sellingPrice, quantityUnits));
+    }
+
+    /** Counter sales have no fuel, so only the approved list and the monthly rupee limit apply. Null for a non-credit sale. */
+    private VehicleCreditDecision checkVehicle(CreditClient creditClient, VehicleCreditInput input,
+                                               BigDecimal sellingPrice, int quantityUnits, LocalDate saleDate) {
+        if (creditClient == null) {
+            return null;
+        }
+        return vehicleCreditCheck.check(creditClient, input, null, saleTotal(sellingPrice, quantityUnits), null,
+                saleDate, new PendingVehicleUsage());
+    }
+
+    private static AncillarySale.AncillarySaleBuilder withVehicle(AncillarySale.AncillarySaleBuilder sale,
+                                                                  VehicleCreditDecision vehicle) {
+        if (vehicle == null) {
+            return sale;
+        }
+        return sale.vehicleId(vehicle.vehicleId())
+                .vehicleRegistration(vehicle.registration())
+                .driverName(vehicle.driverName())
+                .driverPhone(vehicle.driverPhone())
+                .vehicleFlag(vehicle.flag());
     }
 
     private static String clientNameOf(CreditClient creditClient, String requestedName) {

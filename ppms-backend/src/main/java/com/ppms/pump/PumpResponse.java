@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -23,6 +24,17 @@ public class PumpResponse {
     private String legalName;
     private String stateName;
     private String invoicePrefix;
+    private BigDecimal receiptTolerancePercent;
+    private BigDecimal densityTolerance;
+    private BigDecimal safeCountTolerance;
+    private LocalTime safeCountCutoffTime;
+    private boolean demo;
+    private Integer earlyStartGraceMinutes;
+    private BigDecimal roundingTolerance;
+    private BigDecimal shiftDiscrepancyAlertThreshold;
+    private BigDecimal testVolumeLitres;
+    private BigDecimal maxTestLitresPerNozzle;
+    private boolean blindCashCount;
     /** Active Dispensary Units with their nozzles. */
     private List<DUResponse> dus;
 }

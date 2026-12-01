@@ -37,9 +37,13 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final UserDetailsService userDetailsService;
 
-    /** Comma-separated list of allowed CORS origins. Set CORS_ALLOWED_ORIGINS in the environment for production. */
-    @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080}")
+    /** Comma-separated list of allowed CORS origins; see cors.allowed-origins in application.yml. */
+    @Value("${cors.allowed-origins}")
     private String corsAllowedOrigins;
+
+    // Tests lower it: hashing every test user at full strength took a large share of the suite's time
+    @Value("${ppms.security.password-hash-strength:10}")
+    private int passwordHashStrength;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -62,7 +66,7 @@ public class SecurityConfig {
                 // Actuator health probes for Kubernetes liveness/readiness checks.
                 // Only health and info are exposed (see application.yml management config).
                 .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
-                // Metrics reveal business volumes; nothing scrapes them in prod (exposure is health,info there).
+                // Any other actuator endpoint enabled later by config stays SUPER_ADMIN-only.
                 .requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")
                 .anyRequest().authenticated()
             )
@@ -85,7 +89,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(Arrays.asList(corsAllowedOrigins.split(",")));
+        config.setAllowedOrigins(Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
@@ -97,12 +104,11 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new BCryptPasswordEncoder(passwordHashStrength);
     }
 
     private AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService);
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder());
         return provider;
     }

@@ -30,7 +30,7 @@ export default function NotificationBell({ pumpId }: Props) {
   const { data } = useQuery({
     queryKey:        ['notifications', pumpId],
     queryFn:         () => notificationApi.getNotifications(pumpId),
-    refetchInterval: 60_000, // poll every 60 seconds
+    refetchInterval: 120_000, // the server generates notifications every 5 minutes
   })
   const notifications = data?.notifications ?? []
   const unreadCount   = data?.unreadCount ?? 0

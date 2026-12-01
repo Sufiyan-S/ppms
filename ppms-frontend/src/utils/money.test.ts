@@ -44,11 +44,19 @@ describe('unitsSold', () => {
   })
 
   it('treats a lower closing reading as a rollover when opening was near the meter maximum', () => {
-    expect(unitsSold(99_995, 10, 100_000)).toBe(15)
+    expect(unitsSold(99_995, 10, 100_000)).toBe(15.001)
   })
 
   it('treats a lower closing reading at exactly 99% of the maximum as a rollover', () => {
-    expect(unitsSold(99_000, 0, 100_000)).toBe(1000)
+    expect(unitsSold(99_000, 0, 100_000)).toBe(1000.001)
+  })
+
+  it('counts the step from the meter maximum back to zero as one meter unit', () => {
+    expect(unitsSold(99_999.999, 0, 99_999.999)).toBe(0.001)
+  })
+
+  it('returns null when the lower closing reading is not near zero', () => {
+    expect(unitsSold(99_995, 5_000, 100_000)).toBeNull()
   })
 
   it('returns null when a lower closing reading is not near the meter maximum', () => {

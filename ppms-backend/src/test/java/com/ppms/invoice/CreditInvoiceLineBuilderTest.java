@@ -44,7 +44,7 @@ class CreditInvoiceLineBuilderTest {
                 .createdAt(OffsetDateTime.parse("2026-04-02T10:00:00Z"))
                 .build();
 
-        CreditInvoiceLine line = CreditInvoiceLineBuilder.fuelLines(List.of(entry)).get(0);
+        CreditInvoiceLine line = CreditInvoiceLineBuilder.fuelLines(List.of(entry), Map.of()).get(0);
 
         assertThat(line.getLineType()).isEqualTo(InvoiceLineType.FUEL);
         assertThat(line.getSaleDate()).isEqualTo(LocalDate.of(2026, 3, 28));
@@ -111,8 +111,50 @@ class CreditInvoiceLineBuilderTest {
         assertThat(line.getSgst()).isEqualByComparingTo("0.00");
     }
 
+    @Test
+    void fuelSaleIsBilledAtWhatIsLeftAfterEarlierCreditNotesAndLeftOutWhenCreditedInFull() {
+        ShiftCreditEntry partlyCredited = ShiftCreditEntry.builder().id(11L).amount(new BigDecimal("1500"))
+                .fuelType("DIESEL").saleDate(LocalDate.of(2026, 3, 28)).build();
+        ShiftCreditEntry fullyCredited = ShiftCreditEntry.builder().id(12L).amount(new BigDecimal("300"))
+                .fuelType("DIESEL").saleDate(LocalDate.of(2026, 3, 28)).build();
+
+        List<CreditInvoiceLine> lines = CreditInvoiceLineBuilder.fuelLines(List.of(partlyCredited, fullyCredited), Map.of(
+                11L, new CreditInvoiceLineBuilder.Credited(new BigDecimal("400.00"), BigDecimal.ZERO),
+                12L, new CreditInvoiceLineBuilder.Credited(new BigDecimal("300.00"), BigDecimal.ZERO)));
+
+        assertThat(lines).singleElement().satisfies(line -> {
+            assertThat(line.getSourceId()).isEqualTo(11L);
+            assertThat(line.getLineTotal()).isEqualByComparingTo("1100.00");
+        });
+    }
+
+    @Test
+    void productSaleWithACreditNoteAndReturnedUnitsIsBilledForWhatTheClientKept() {
+        AncillarySale threeUnits = sale("354.00", "0.00", "354.00", 3);
+
+        CreditInvoiceLine line = CreditInvoiceLineBuilder.ancillaryLines(List.of(threeUnits), Map.of(PRODUCT_ID, engineOil),
+                true, Map.of(21L, new CreditInvoiceLineBuilder.Credited(new BigDecimal("118.00"), BigDecimal.ONE))).get(0);
+
+        assertThat(line.getQuantity()).isEqualTo(2);
+        assertThat(line.getTaxableValue()).isEqualByComparingTo("200.00");
+        assertThat(line.getRate()).isEqualByComparingTo("100.00");
+        assertThat(line.getCgst().add(line.getSgst())).isEqualByComparingTo("36.00");
+        assertThat(line.getLineTotal()).isEqualByComparingTo("236.00");
+    }
+
+    @Test
+    void productSaleWithStoredGstKeepsItsTaxShareOnWhatIsLeft() {
+        CreditInvoiceLine line = CreditInvoiceLineBuilder.ancillaryLines(List.of(sale("200.00", "36.00", "236.00", 2)),
+                Map.of(PRODUCT_ID, engineOil), true,
+                Map.of(21L, new CreditInvoiceLineBuilder.Credited(new BigDecimal("118.00"), BigDecimal.ZERO))).get(0);
+
+        assertThat(line.getTaxableValue()).isEqualByComparingTo("100.00");
+        assertThat(line.getLineTotal()).isEqualByComparingTo("118.00");
+    }
+
     private CreditInvoiceLine ancillaryLine(AncillarySale sale, boolean sameState) {
-        return CreditInvoiceLineBuilder.ancillaryLines(List.of(sale), Map.of(PRODUCT_ID, engineOil), sameState).get(0);
+        return CreditInvoiceLineBuilder.ancillaryLines(List.of(sale), Map.of(PRODUCT_ID, engineOil), sameState, Map.of())
+                .get(0);
     }
 
     private static AncillarySale sale(String totalAmount, String gstAmount, String totalWithGst, int quantity) {

@@ -114,14 +114,19 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     );
 
     /** Deletes this pump's notifications whose dedup key starts with {@code seriesPrefix}, except {@code keptKey}. */
+    default int deleteSeriesExcept(Long pumpId, String seriesPrefix, String keptKey) {
+        String escapedPrefix = seriesPrefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return deleteMatchingExcept(pumpId, escapedPrefix + "%", keptKey);
+    }
+
     @Modifying
     @Query(value = """
             DELETE FROM notifications
             WHERE pump_id = :pumpId
-              AND LEFT(dedup_key, LENGTH(:seriesPrefix)) = :seriesPrefix
+              AND dedup_key LIKE :dedupKeyPattern ESCAPE '\\'
               AND dedup_key <> :keptKey
             """, nativeQuery = true)
-    int deleteSeriesExcept(@Param("pumpId") Long pumpId,
-                           @Param("seriesPrefix") String seriesPrefix,
-                           @Param("keptKey") String keptKey);
+    int deleteMatchingExcept(@Param("pumpId") Long pumpId,
+                             @Param("dedupKeyPattern") String dedupKeyPattern,
+                             @Param("keptKey") String keptKey);
 }

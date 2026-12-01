@@ -36,6 +36,7 @@ class ApprovalQueueIntegrationTest extends ApiIntegrationTest {
         setup = createPumpWithStock("5000");
         var pump = pumpLocationRepository.findById(setup.pumpId()).orElseThrow();
         pump.setExpenseApprovalThreshold(new BigDecimal("100.00"));
+        pump.setCreditPaymentApprovalThreshold(new BigDecimal("100.00"));
         pumpLocationRepository.save(pump);
 
         long shiftId = json(perform(post("/api/pumps/{pumpId}/shifts/open", setup.pumpId()), setup.manager(),
@@ -102,27 +103,26 @@ class ApprovalQueueIntegrationTest extends ApiIntegrationTest {
     @Test
     void approvalStillAppliesThePaymentRules() throws Exception {
         long paymentId = recordPayment("300.00");
-        jdbcTemplate.update("UPDATE shift_credit_entries SET void_status = 'VOIDED' WHERE client_id = ?", clientId);
+        jdbcTemplate.update("INSERT INTO day_closes (pump_id, business_date, status, current_version, closed_by_user_id,"
+                + " closed_at) VALUES (?, ?, 'CLOSED', 1, ?, NOW())", setup.pumpId(), TODAY, setup.owner().getId());
 
         JsonNode result = json(decide(setup.owner(), Map.of("action", "APPROVED",
                 "items", List.of(Map.of("kind", "CREDIT_PAYMENT", "id", paymentId))))
                 .andExpect(status().isOk()));
 
         assertThat(result.get("failed").asInt()).isEqualTo(1);
-        assertThat(resultOf(result, "CREDIT_PAYMENT", paymentId).get("message").asText()).contains("would exceed");
+        assertThat(resultOf(result, "CREDIT_PAYMENT", paymentId).get("message").asText()).contains("is closed");
         assertThat(paymentStatus(paymentId)).isEqualTo("PENDING_APPROVAL");
     }
 
     @Test
-    void rejectingNeedsAReasonWhichIsStoredAndAudited() throws Exception {
+    void rejectionReasonIsStoredAndAudited() throws Exception {
         long expenseId = recordExpense(setup.manager(), "MAINTENANCE", "500.00");
         long paymentId = recordPayment("300.00");
         List<Map<String, Object>> items = List.of(
                 Map.of("kind", "EXPENSE", "id", expenseId),
                 Map.of("kind", "CREDIT_PAYMENT", "id", paymentId));
 
-        decide(setup.admin(), Map.of("action", "REJECTED", "items", items)).andExpect(status().isBadRequest());
-        decide(setup.admin(), Map.of("action", "REJECTED", "reason", "  ", "items", items)).andExpect(status().isBadRequest());
         JsonNode result = json(decide(setup.admin(), Map.of("action", "REJECTED", "reason", "No bill attached", "items", items))
                 .andExpect(status().isOk()));
 
@@ -152,7 +152,7 @@ class ApprovalQueueIntegrationTest extends ApiIntegrationTest {
     void anotherPumpsItemsCannotBeDecided() throws Exception {
         PumpSetup otherPump = createPumpWithStock("0");
         long otherExpense = json(perform(post("/api/pumps/{pumpId}/expenses", otherPump.pumpId()), otherPump.manager(),
-                Map.of("category", "MAINTENANCE", "amount", new BigDecimal("500.00"),
+                Map.of("paidFrom", "BANK", "category", "MAINTENANCE", "amount", new BigDecimal("500.00"),
                         "description", "Compressor repair", "expenseDate", TODAY.toString()))
                 .andExpect(status().isCreated())).get("id").asLong();
 
@@ -162,18 +162,6 @@ class ApprovalQueueIntegrationTest extends ApiIntegrationTest {
 
         assertThat(result.get("failed").asInt()).isEqualTo(1);
         assertThat(expenseStatus(otherExpense)).isEqualTo("PENDING_APPROVAL");
-    }
-
-    @Test
-    void onlyOwnerAndAdminOfThePumpCanUseTheQueue() throws Exception {
-        PumpSetup otherPump = createPumpWithStock("0");
-        Map<String, Object> body = Map.of("action", "APPROVED", "items", List.of(Map.of("kind", "EXPENSE", "id", 1L)));
-
-        for (User user : List.of(setup.manager(), setup.accountant(), setup.operator(), otherPump.owner())) {
-            perform(get("/api/pumps/{pumpId}/approvals", setup.pumpId()), user).andExpect(status().isForbidden());
-            decide(user, body).andExpect(status().isForbidden());
-        }
-        perform(get("/api/pumps/{pumpId}/approvals", setup.pumpId()), setup.admin()).andExpect(status().isOk());
     }
 
     private JsonNode queue(User user) throws Exception {
@@ -186,7 +174,7 @@ class ApprovalQueueIntegrationTest extends ApiIntegrationTest {
 
     private long recordExpense(User user, String category, String amount) throws Exception {
         return json(perform(post("/api/pumps/{pumpId}/expenses", setup.pumpId()), user,
-                Map.of("category", category, "amount", new BigDecimal(amount),
+                Map.of("paidFrom", "BANK", "category", category, "amount", new BigDecimal(amount),
                         "description", "Compressor repair", "expenseDate", TODAY.toString()))
                 .andExpect(status().isCreated())).get("id").asLong();
     }

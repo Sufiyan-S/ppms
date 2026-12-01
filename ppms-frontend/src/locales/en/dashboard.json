@@ -3,8 +3,7 @@
     "loadError": "Some live data could not be loaded. Figures shown may be incomplete — refresh to try again.",
     "stalePrices": {
       "title": "Fuel prices not updated today",
-      "body": "{{pump}} — tap here to update prices in Setup",
-      "action": "Update →"
+      "body": "{{pump}} — ask the owner or an admin to set today's prices"
     },
     "lowStock": {
       "title": "Tanks needing a delivery:",
@@ -52,7 +51,13 @@
     "waitingNoteWithPayments": "Expenses and credit payments",
     "waitingNote": "Expenses",
     "notSettled": "Not yet settled",
-    "notSettledNote": "UPI, card and fleet card"
+    "notSettledNote": "UPI, card and fleet card",
+    "bankDepositToday": "Bank deposit today",
+    "bankDepositNote": "Deposited from the safe today",
+    "settledToday": "Settled today",
+    "settledTodayNote": "Settlements recorded today, before charges",
+    "upiAvailable": "Paytm / UPI available",
+    "upiAvailableNote": "UPI collected, not yet in the bank"
   },
   "attention": {
     "title": "Needs attention today",
@@ -75,8 +80,10 @@
     "quickActions": "Quick actions",
     "openShift": "Open shift",
     "dipCheck": "Dip check",
-    "delivery": "Delivery",
+    "recordDelivery": "Record delivery",
     "cashEntry": "Cash entry",
+    "recordSettlement": "Record settlement (amount credited)",
+    "bankDeposit": "Bank deposit",
     "openShifts": "Open shifts",
     "noneOpen": "No shift is open right now.",
     "openFor": "open {{duration}}",
@@ -103,6 +110,7 @@
     "loadError": "Figures for your pumps could not be loaded. Refresh to try again.",
     "loading": "Loading all pumps",
     "pumps": "Pumps",
-    "selectHint": "Select a pump to open its overview"
+    "selectHint": "Select a pump to open its overview",
+    "demoNotCounted": "Demo pumps are not counted in these totals."
   }
 }

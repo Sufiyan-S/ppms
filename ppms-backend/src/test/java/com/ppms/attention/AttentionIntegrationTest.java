@@ -113,7 +113,7 @@ class AttentionIntegrationTest extends ApiIntegrationTest {
         sellOnCredit(shiftId, overLimitClient, "300.00");
         jdbcTemplate.update("UPDATE shift_credit_entries SET sale_date = ? WHERE id = ?", TODAY.minusDays(45), entryId);
         perform(patch("/api/pumps/{pumpId}/credit-ledger/clients/{clientId}/credit-limit", setup.pumpId(), overLimitClient),
-                setup.manager(), Map.of("creditLimit", new BigDecimal("100.00")))
+                setup.manager(), Map.of("creditLimit", new BigDecimal("100.00"), "reason", "Limit review"))
                 .andExpect(status().isOk());
 
         JsonNode items = attention(setup.owner());
@@ -173,16 +173,6 @@ class AttentionIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void managerOperatorAndOtherPumpsOwnerCannotReadTheList() throws Exception {
-        PumpSetup otherPump = createPumpWithStock("0");
-
-        perform(get("/api/pumps/{pumpId}/attention", setup.pumpId()), setup.manager()).andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/attention", setup.pumpId()), setup.operator()).andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/attention", setup.pumpId()), otherPump.owner()).andExpect(status().isForbidden());
-        perform(get("/api/pumps/attention"), setup.manager()).andExpect(status().isForbidden());
-    }
-
-    @Test
     void allPumpsListCoversEveryPumpOfTheOwnerAndNoOtherOwnersPumps() throws Exception {
         PumpSetup secondPump = createPumpWithStock("0");
         var pump = secondPump.pump();
@@ -192,6 +182,7 @@ class AttentionIntegrationTest extends ApiIntegrationTest {
         recordExpense("500.00");
 
         JsonNode items = json(perform(get("/api/pumps/attention"), setup.owner()).andExpect(status().isOk()));
+        perform(get("/api/pumps/attention"), setup.manager()).andExpect(status().isForbidden());
 
         List<Long> pumpIds = new ArrayList<>();
         items.forEach(item -> pumpIds.add(item.get("pumpId").asLong()));
@@ -231,7 +222,7 @@ class AttentionIntegrationTest extends ApiIntegrationTest {
 
     private void recordExpense(String amount) throws Exception {
         perform(post("/api/pumps/{pumpId}/expenses", setup.pumpId()), setup.manager(),
-                Map.of("category", "MAINTENANCE", "amount", new BigDecimal(amount),
+                Map.of("paidFrom", "BANK", "category", "MAINTENANCE", "amount", new BigDecimal(amount),
                         "description", "Compressor repair", "expenseDate", TODAY.toString()))
                 .andExpect(status().isCreated());
     }

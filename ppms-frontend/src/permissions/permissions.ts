@@ -17,6 +17,7 @@ export const PAGE_PERMISSIONS: Record<string, UserRole[]> = {
   myShift:         ['OPERATOR'],
   overview:        ['OWNER', 'ADMIN', 'MANAGER', 'ACCOUNTANT'],
   approvals:       ['OWNER', 'ADMIN'],
+  dayClose:        ['OWNER', 'ADMIN', 'MANAGER'],
   shifts:          ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   shiftPlanning:   ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   inventory:       ['OWNER', 'ADMIN', 'MANAGER'],
@@ -28,10 +29,14 @@ export const PAGE_PERMISSIONS: Record<string, UserRole[]> = {
   payroll:         ['OWNER'],
   products:        ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   auditLog:        ['OWNER', 'ADMIN'],
+  radar:           ['OWNER', 'ADMIN'],
   balanceSheets:   ['OWNER', 'ADMIN', 'MANAGER'],
   reports:         ['OWNER', 'ADMIN', 'MANAGER'],
   setup:           ['OWNER', 'ADMIN', 'MANAGER'],
   settlements:     ['OWNER', 'ADMIN', 'MANAGER'],
+  suppliers:       ['OWNER', 'ADMIN', 'MANAGER'],
+  bankReconciliation: ['OWNER', 'ADMIN'],
+  monthClose:      ['OWNER', 'ADMIN'],
   notifications:   ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR', 'ACCOUNTANT'],
 }
 
@@ -39,6 +44,7 @@ const PAGE_PATHS: Record<string, string> = {
   myShift:       '/dashboard/my-shift',
   overview:      '/dashboard',
   approvals:     '/dashboard/approvals',
+  dayClose:      '/dashboard/day-close',
   shifts:        '/dashboard/shifts',
   shiftPlanning: '/dashboard/shift-planning',
   inventory:     '/dashboard/inventory',
@@ -50,10 +56,14 @@ const PAGE_PATHS: Record<string, string> = {
   payroll:       '/dashboard/payroll',
   products:      '/dashboard/ancillary',
   auditLog:      '/dashboard/audit',
+  radar:         '/dashboard/radar',
   balanceSheets: '/dashboard/balance-sheets',
   reports:       '/dashboard/reports',
   setup:         '/dashboard/setup',
   settlements:   '/dashboard/settlements',
+  suppliers:     '/dashboard/suppliers',
+  bankReconciliation: '/dashboard/bank-reconciliation',
+  monthClose:    '/dashboard/month-close',
   notifications: '/dashboard/notifications',
 }
 
@@ -66,6 +76,10 @@ export const ACTION_PERMISSIONS: Record<string, UserRole[]> = {
   'shift:add-credit-entry':        ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   'shift:void-credit-entry':       ['OWNER', 'ADMIN', 'MANAGER'],
   'shift:resolve-discrepancy':     ['OWNER', 'ADMIN', 'MANAGER'],
+  'shift:manage-operators':        ['OWNER', 'ADMIN', 'MANAGER'],
+  // Operators count their own collections and start their own breaks.
+  'shift:blind-count':             ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
+  'shift:relief':                  ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   // Operators only see their own shifts, so the pump-wide discrepancy view is not theirs.
   'shift:view-discrepancies':      ['OWNER', 'ADMIN', 'MANAGER'],
 
@@ -84,14 +98,28 @@ export const ACTION_PERMISSIONS: Record<string, UserRole[]> = {
   'credit:manage-client':          ['OWNER', 'ADMIN', 'MANAGER'],
   'credit:record-payment':         ['OWNER', 'ADMIN', 'MANAGER'],
   'credit:adjust-limit':           ['OWNER', 'ADMIN', 'MANAGER'],
+  'credit:set-unlimited-limit':    ['OWNER', 'ADMIN'],
+  'credit:change-client-contact':  ['OWNER', 'ADMIN'],
+  'credit:enable-client':          ['OWNER', 'ADMIN'],
+  'credit:manage-limit-settings':  ['OWNER', 'ADMIN'],
   'credit:manage-interest':        ['OWNER', 'ADMIN'],
   'credit:apply-interest':         ['OWNER', 'ADMIN', 'MANAGER'],
   'credit:approve-payment':        ['OWNER', 'ADMIN'],
+  'credit:reverse-payment':        ['OWNER', 'ADMIN'],
   'credit:grant-extension':        ['OWNER', 'ADMIN'],
   'credit:reassign':               ['OWNER', 'ADMIN', 'MANAGER'],
   'credit:waive-interest':         ['OWNER', 'ADMIN'],
   'credit:manage-portal-pin':      ['OWNER', 'ADMIN'],
   'credit:issue-invoice':          ['OWNER', 'ADMIN'],
+  'credit:issue-credit-note':      ['OWNER', 'ADMIN'],
+  'credit:record-deposit':         ['OWNER', 'ADMIN', 'MANAGER'],
+  'credit:manage-deposit':         ['OWNER', 'ADMIN'],
+  'credit:refund-advance':         ['OWNER', 'ADMIN'],
+  'credit:write-off':              ['OWNER'],
+  'credit:close-account':          ['OWNER'],
+  'credit:merge-clients':          ['OWNER'],
+  'credit:raise-dispute':          ['OWNER', 'ADMIN', 'MANAGER'],
+  'credit:resolve-dispute':        ['OWNER', 'ADMIN'],
 
   // Expenses
   // MANAGER and OPERATOR can create expenses (subject to approval threshold).
@@ -99,9 +127,16 @@ export const ACTION_PERMISSIONS: Record<string, UserRole[]> = {
   'expense:create':                ['OWNER', 'ADMIN', 'MANAGER', 'OPERATOR'],
   'expense:approve':               ['OWNER', 'ADMIN'],
   'expense:delete':                ['OWNER'],
+  'expense:void':                  ['OWNER', 'ADMIN'],
 
   // Cash Drawer
   'cash:record-event':             ['OWNER', 'ADMIN', 'MANAGER'],
+  'cash:manage-safe':              ['OWNER', 'ADMIN', 'MANAGER'],
+  'cash:back-date-safe-count':     ['OWNER', 'ADMIN'],
+  'cash:record-opening-balance':   ['OWNER', 'ADMIN'],
+  'cash:reverse-event':            ['OWNER', 'ADMIN'],
+  'cash:set-petty-float':          ['OWNER', 'ADMIN'],
+  'cash:give-advance':             ['OWNER', 'ADMIN', 'MANAGER'],
 
   // Calibration
   'calibration:add':               ['OWNER', 'ADMIN'],
@@ -109,6 +144,14 @@ export const ACTION_PERMISSIONS: Record<string, UserRole[]> = {
   // Products (Ancillary)
   'product:manage':                ['OWNER', 'ADMIN'],
   'product:record-sale':           ['OWNER', 'ADMIN', 'MANAGER'],
+  // A stock-in always carries its purchase cost, so it follows cost:view.
+  'product:stock-in':              ['OWNER', 'ADMIN'],
+
+  // Purchase cost and the profit worked out from it; the backend leaves these fields empty for other roles.
+  'cost:view':                     ['OWNER', 'ADMIN'],
+
+  // Fuel selling price — everyone sees it, only these roles change it.
+  'fuelPrice:set':                 ['OWNER', 'ADMIN'],
 
   // Payroll — OWNER only (backend tightened from OWNER/ADMIN to OWNER only)
   'payroll:generate':              ['OWNER'],
@@ -132,6 +175,15 @@ export const ACTION_PERMISSIONS: Record<string, UserRole[]> = {
   'settlement:write':              ['OWNER', 'ADMIN', 'MANAGER'],
   'settlement:configure':          ['OWNER', 'ADMIN'],
   'settlement:void':               ['OWNER', 'ADMIN'],
+  'settlement:record-chargeback':  ['OWNER', 'ADMIN'],
+
+  // Fuel suppliers
+  'supplier:manage':               ['OWNER', 'ADMIN'],
+  'supplier:record-payment':       ['OWNER', 'ADMIN'],
+  'supplier:void-payment':         ['OWNER', 'ADMIN'],
+
+  // Month close
+  'monthClose:reopen':             ['OWNER'],
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────

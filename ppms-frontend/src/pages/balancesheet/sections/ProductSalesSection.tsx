@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useAuthStore } from '../../../store/authStore'
+import { canPerformAction } from '../../../permissions/permissions'
 import type { ProductSalesSummary } from '../../../api/balanceSheetApi'
 import { Td } from '../bsTableCells'
 import { bsColumn } from '../bsFormat'
@@ -10,12 +11,12 @@ import { MoneyText } from '../../../components/AmountText'
 
 type ProductLine = ProductSalesSummary['productLines'][number]
 
-function productColumns(t: TFunction<['balancesheet', 'common']>, isOwnerOrAdmin: boolean): DataTableColumn<ProductLine>[] {
+function productColumns(t: TFunction<['balancesheet', 'common']>, canViewCost: boolean): DataTableColumn<ProductLine>[] {
   return [
     bsColumn('product', t('columns.product')),
     bsColumn('units', t('columns.unitsSold'), true),
     bsColumn('revenue', t('columns.revenue'), true),
-    ...(isOwnerOrAdmin ? [bsColumn<ProductLine>('cogs', t('columns.cogs'), true), bsColumn<ProductLine>('profit', t('columns.grossProfit'), true)] : []),
+    ...(canViewCost ? [bsColumn<ProductLine>('cogs', t('columns.cogs'), true), bsColumn<ProductLine>('profit', t('columns.grossProfit'), true)] : []),
   ]
 }
 
@@ -24,7 +25,7 @@ function productColumns(t: TFunction<['balancesheet', 'common']>, isOwnerOrAdmin
 export function ProductSalesSection({ productSales }: { productSales: ProductSalesSummary }) {
   const { t } = useTranslation(['balancesheet', 'common'])
   const { user } = useAuthStore()
-  const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  const canViewCost = canPerformAction('cost:view', user?.role)
   return (
     <section>
       <h3 className="ui-section-heading mb-3">
@@ -37,7 +38,7 @@ export function ProductSalesSection({ productSales }: { productSales: ProductSal
         caption={t('products.caption')}
         captionHidden
         regionLabel={t('products.region')}
-        columns={productColumns(t, isOwnerOrAdmin)}
+        columns={productColumns(t, canViewCost)}
         rows={productSales.productLines}
         rowKey={(line) => line.productId}
         renderRow={(line) => {
@@ -47,8 +48,8 @@ export function ProductSalesSection({ productSales }: { productSales: ProductSal
               <Td><span className="font-medium text-ink">{line.productName}</span></Td>
               <Td right>{line.unitsSold}</Td>
               <Td right><MoneyText value={line.revenue} /></Td>
-              {isOwnerOrAdmin && <Td right><MoneyText value={line.cogs} /></Td>}
-              {isOwnerOrAdmin && <Td right>
+              {canViewCost && <Td right><MoneyText value={line.cogs} /></Td>}
+              {canViewCost && <Td right>
                 <MoneyText value={lineProfit} tone={lineProfit >= 0 ? 'ok' : 'bad'} className="font-medium" />
               </Td>}
             </tr>
@@ -59,8 +60,8 @@ export function ProductSalesSection({ productSales }: { productSales: ProductSal
             <Td>{t('common:fields.total')}</Td>
             <Td right>—</Td>
             <Td right><MoneyText value={productSales.totalRevenue} /></Td>
-            {isOwnerOrAdmin && <Td right><MoneyText value={productSales.totalCogs} /></Td>}
-            {isOwnerOrAdmin && <Td right>
+            {canViewCost && <Td right><MoneyText value={productSales.totalCogs} /></Td>}
+            {canViewCost && <Td right>
               <MoneyText value={productSales.grossProfit} tone={productSales.grossProfit >= 0 ? 'ok' : 'bad'} />
             </Td>}
           </tr>

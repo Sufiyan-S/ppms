@@ -18,15 +18,29 @@ describe('command palette quick actions', () => {
       'Generate payroll', 'Set fuel prices', 'Add staff member',
     ])
   })
+})
 
-  it('keeps owner-only and setup-manager tasks away from a manager', () => {
-    const labels = actionsFor('MANAGER').map(item => item.label)
-    expect(labels).toContain('Set fuel prices')
-    expect(labels).not.toContain('Generate payroll')
-    expect(labels).not.toContain('Add staff member')
+describe('commandItemsFor', () => {
+  it('offers an operator only their own pages and no manager tasks', () => {
+    const labels = commandItemsFor('OPERATOR').map((item) => item.label)
+    expect(labels).toEqual(expect.arrayContaining(['My Shift', 'Shifts', 'Expenses', 'Notifications']))
+    expect(labels).not.toContain('Overview')
+    expect(labels).not.toContain('Open shift')
+    expect(labels).not.toContain('Record delivery')
   })
 
-  it('offers an operator no quick actions they cannot do', () => {
-    expect(actionsFor('OPERATOR').map(item => item.label)).not.toContain('Record delivery')
+  it('offers a manager the forecourt, money and stock tasks they may do', () => {
+    const actions = commandItemsFor('MANAGER').filter((item) => item.kind === 'action')
+    expect(actions.map((item) => item.label)).toEqual([
+      'Open shift', 'Record delivery', 'Record dip check', 'Record payment', 'Record settlement',
+      'Add expense', 'Record cash entry', 'Sell a product', 'Generate balance sheet',
+    ])
+    expect(actions[0].path).toBe('/dashboard/shifts?action=open-shift')
+  })
+
+  it('keeps an accountant to the pages they can open', () => {
+    const items = commandItemsFor('ACCOUNTANT')
+    expect(items.filter((item) => item.kind === 'action')).toEqual([])
+    expect(items.map((item) => item.label)).not.toContain('Payroll')
   })
 })

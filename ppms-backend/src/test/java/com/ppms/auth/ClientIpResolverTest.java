@@ -10,6 +10,21 @@ class ClientIpResolverTest {
     private final ClientIpResolver resolver = new ClientIpResolver("127.0.0.1, 172.16.0.0/12");
 
     @Test
+    void ipv6AddressesInOneSlash64ShareARateLimitKey() {
+        assertThat(ClientIpResolver.rateLimitKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).isEqualTo("2001:db8:1:2::/64");
+        assertThat(ClientIpResolver.rateLimitKey("2001:0db8:0001:0002::1")).isEqualTo("2001:db8:1:2::/64");
+        assertThat(ClientIpResolver.rateLimitKey("2001:db8:1:3::1")).isEqualTo("2001:db8:1:3::/64");
+    }
+
+    @Test
+    void ipv4AndUnparsableAddressesAreTheirOwnRateLimitKey() {
+        assertThat(ClientIpResolver.rateLimitKey("203.0.113.9")).isEqualTo("203.0.113.9");
+        assertThat(ClientIpResolver.rateLimitKey("::ffff:203.0.113.9")).isEqualTo("::ffff:203.0.113.9");
+        assertThat(ClientIpResolver.rateLimitKey("1:2:3")).isEqualTo("1:2:3");
+        assertThat(ClientIpResolver.rateLimitKey(null)).isNull();
+    }
+
+    @Test
     void usesForwardedHeaderWhenPeerIsInTrustedRange() {
         assertThat(resolver.resolve(requestFrom("172.18.0.5", "203.0.113.9, 172.18.0.5")))
                 .isEqualTo("203.0.113.9");

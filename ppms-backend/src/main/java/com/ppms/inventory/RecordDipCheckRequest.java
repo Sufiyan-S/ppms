@@ -33,10 +33,18 @@ public class RecordDipCheckRequest {
     @Valid
     private List<NozzleMeterReading> nozzleReadings = new ArrayList<>();
 
+    /** testLitres: litres poured back into the tank since the shift opened; left out means none. */
     public record NozzleMeterReading(
             @NotNull(message = "Nozzle ID is required") Long nozzleId,
             @NotNull(message = "Meter reading is required")
             @DecimalMin(value = "0", message = "Meter reading cannot be negative")
-            BigDecimal meterReading
-    ) {}
+            BigDecimal meterReading,
+            @DecimalMin(value = "0", message = "Test litres must be >= 0")
+            BigDecimal testLitres
+    ) {
+
+        public NozzleMeterReading(Long nozzleId, BigDecimal meterReading) {
+            this(nozzleId, meterReading, null);
+        }
+    }
 }

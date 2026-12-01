@@ -38,8 +38,10 @@ import java.util.stream.Stream;
  *
  * Interest model:
  *   - Simple interest on principal only: earlier interest charges are never charged interest.
- *   - Principal on a day = ACTIVE fuel credit sales + credit counter sales up to that day
- *     − APPROVED payments up to that day, each dated by its business date.
+ *   - Principal on a day = opening balance + ACTIVE fuel credit sales + credit counter sales up to that day
+ *     − APPROVED payments up to that day, each dated by its business date, with the corrections described on
+ *     loadDailyPrincipal (credit notes, write-offs, applied deposits, advance refunds, open disputes).
+ *   - No interest from the day an account was written off, nor on a closed account.
  *   - Each day of the period is charged on that day's principal:
  *     amount = Σ principal(day) × (monthly rate / 100) / 30
  *   - A parent with sub-accounts is charged on the combined balance of the whole group, using the
@@ -62,8 +64,12 @@ public class CreditInterestService {
     private final CreditClientRepository clientRepository;
     private final CreditInterestChargeRepository interestChargeRepository;
     private final CreditPaymentRepository paymentRepository;
+    private final CreditPaymentReversalRepository reversalRepository;
     private final ShiftCreditEntryRepository creditEntryRepository;
     private final AncillarySaleRepository ancillarySaleRepository;
+    private final CreditOpeningBalanceRepository openingBalanceRepository;
+    private final CreditAdjustmentRepository adjustmentRepository;
+    private final CreditDebitCorrectionsReader correctionsReader;
     private final AuditService auditService;
     private final BusinessClock businessClock;
 
@@ -71,14 +77,22 @@ public class CreditInterestService {
 
     /**
      * Computes the true outstanding balance for a client (own transactions only):
-     *   outstanding = sum(fuel credit sales) + sum(credit counter sales) + sum(interest_charges) − sum(payments)
+     *   outstanding = opening balance + sum(fuel credit sales) + sum(credit counter sales) + sum(interest_charges)
+     *                 + sum(bounce charges) − sum(approved payments) − credit notes, write-offs and applied deposits
+     *                 + advance refunds
+     * A result below zero is an advance the client has paid.
      */
     public BigDecimal computeOutstanding(Long clientId) {
+        BigDecimal opening      = openingBalanceRepository.sumAmountByClientId(clientId);
         BigDecimal fuelSales    = creditEntryRepository.sumAmountByClientId(clientId);
         BigDecimal counterSales = ancillarySaleRepository.sumAmountByClientIdAndPaymentMode(clientId, CREDIT);
         BigDecimal interest     = interestChargeRepository.sumAmountByClientId(clientId);
+        BigDecimal bounce       = reversalRepository.sumBounceChargesByClientId(clientId);
         BigDecimal paid         = paymentRepository.sumAmountByClientId(clientId);
-        return fuelSales.add(counterSales).add(interest).subtract(paid).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal adjusted     = toAmountMap(adjustmentRepository.signedSumsByClientIds(List.of(clientId)))
+                .getOrDefault(clientId, BigDecimal.ZERO);
+        return opening.add(fuelSales).add(counterSales).add(interest).add(bounce).subtract(paid).add(adjusted)
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     /**
@@ -99,23 +113,29 @@ public class CreditInterestService {
     }
 
     /**
-     * Batch version of computeOutstanding — resolves outstanding balance for all clients in 4 DB
-     * queries total (one per table), instead of 4 queries per client.
+     * Batch version of computeOutstanding — resolves outstanding balance for all clients in 5 DB
+     * queries total (one per table), instead of 5 queries per client.
      */
     public Map<Long, BigDecimal> computeOutstandingBatch(Collection<Long> clientIds) {
         if (clientIds.isEmpty()) return Map.of();
 
+        Map<Long, BigDecimal> openingMap      = toAmountMap(openingBalanceRepository.findAmountsByClientIds(clientIds));
         Map<Long, BigDecimal> fuelSalesMap    = toAmountMap(creditEntryRepository.sumAmountsByClientIds(clientIds));
         Map<Long, BigDecimal> counterSalesMap = toAmountMap(ancillarySaleRepository.sumAmountsByClientIdsAndPaymentMode(clientIds, CREDIT));
         Map<Long, BigDecimal> interestMap     = toAmountMap(interestChargeRepository.sumAmountsByClientIds(clientIds));
+        Map<Long, BigDecimal> bounceMap       = toAmountMap(reversalRepository.sumBounceChargesByClientIds(clientIds));
         Map<Long, BigDecimal> paymentsMap     = toAmountMap(paymentRepository.sumAmountsByClientIds(clientIds));
+        Map<Long, BigDecimal> adjustedMap     = toAmountMap(adjustmentRepository.signedSumsByClientIds(clientIds));
 
         return clientIds.stream().collect(Collectors.toMap(
                 id -> id,
-                id -> fuelSalesMap.getOrDefault(id, BigDecimal.ZERO)
+                id -> openingMap.getOrDefault(id, BigDecimal.ZERO)
+                        .add(fuelSalesMap.getOrDefault(id, BigDecimal.ZERO))
                         .add(counterSalesMap.getOrDefault(id, BigDecimal.ZERO))
                         .add(interestMap.getOrDefault(id, BigDecimal.ZERO))
+                        .add(bounceMap.getOrDefault(id, BigDecimal.ZERO))
                         .subtract(paymentsMap.getOrDefault(id, BigDecimal.ZERO))
+                        .add(adjustedMap.getOrDefault(id, BigDecimal.ZERO))
                         .setScale(2, RoundingMode.HALF_UP)
         ));
     }
@@ -138,29 +158,41 @@ public class CreditInterestService {
     }
 
     /**
-     * Batch version — resolves interest breakdown for all clients in 2 DB queries total.
-     * Uses chronological simulation: processes interest charges and payments in date order
-     * so that a payment made BEFORE an interest charge is NOT counted as recovering that interest.
-     * On the same date, interest charges are processed before payments.
+     * Batch version — resolves the interest breakdown of the given clients in four queries.
+     * Interest is charged on a group's parent, and any account of the group may pay it off, so each group is simulated
+     * as one: the charges of all its accounts against the approved payments of all its accounts (reversed payments
+     * are not approved). The whole group's breakdown is reported on its parent and a sub-account reports zero.
+     * Charges and payments are taken in date order, a charge dated by the last day it covers, so a payment made before
+     * a charge's period ended does not count as recovering it; on the same date the charge comes first.
      */
     public Map<Long, InterestBreakdown> computeInterestBreakdownBatch(Collection<Long> clientIds) {
         if (clientIds.isEmpty()) return Map.of();
 
-        List<CreditInterestCharge> allCharges = interestChargeRepository.findByClientIdInAndVoidedAtIsNull(clientIds);
-        Map<Long, List<CreditInterestCharge>> chargesByClient = allCharges.stream()
-                .collect(Collectors.groupingBy(CreditInterestCharge::getClientId));
-        List<CreditPayment> allPayments = chargesByClient.isEmpty()
-                ? List.of()
-                : paymentRepository.findApprovedByClientIdIn(chargesByClient.keySet());
-        Map<Long, List<CreditPayment>> paymentsByClient = allPayments.stream()
-                .collect(Collectors.groupingBy(CreditPayment::getClientId));
+        List<Long> rootIds = clientRepository.findAllById(clientIds).stream()
+                .filter(client -> client.getParentClientId() == null)
+                .map(CreditClient::getId)
+                .toList();
+        if (rootIds.isEmpty()) {
+            return clientIds.stream().distinct().collect(Collectors.toMap(id -> id, id -> InterestBreakdown.ZERO));
+        }
+        Map<Long, Long> rootIdByClientId = new HashMap<>();
+        rootIds.forEach(id -> rootIdByClientId.put(id, id));
+        clientRepository.findByParentClientIdIn(rootIds)
+                .forEach(child -> rootIdByClientId.put(child.getId(), child.getParentClientId()));
 
-        return clientIds.stream().collect(Collectors.toMap(
+        Map<Long, List<CreditInterestCharge>> chargesByRoot = interestChargeRepository
+                .findByClientIdInAndVoidedAtIsNull(rootIdByClientId.keySet()).stream()
+                .collect(Collectors.groupingBy(charge -> rootIdByClientId.get(charge.getClientId())));
+        Map<Long, List<CreditPayment>> paymentsByRoot = chargesByRoot.isEmpty()
+                ? Map.of()
+                : paymentRepository.findApprovedByClientIdIn(rootIdByClientId.keySet()).stream()
+                        .collect(Collectors.groupingBy(payment -> rootIdByClientId.get(payment.getClientId())));
+
+        return clientIds.stream().distinct().collect(Collectors.toMap(
                 id -> id,
-                id -> simulateInterestFirstAllocation(
-                        chargesByClient.getOrDefault(id, List.of()),
-                        paymentsByClient.getOrDefault(id, List.of())
-                )
+                id -> chargesByRoot.containsKey(id)
+                        ? simulateInterestFirstAllocation(chargesByRoot.get(id), paymentsByRoot.getOrDefault(id, List.of()))
+                        : InterestBreakdown.ZERO
         ));
     }
 
@@ -178,8 +210,7 @@ public class CreditInterestService {
         record Event(LocalDate date, BigDecimal amount, boolean isInterest) {}
 
         List<Event> events = new ArrayList<>();
-        charges.forEach(c -> events.add(new Event(
-                c.getCreatedAt().atZoneSameInstant(businessClock.zone()).toLocalDate(), c.getAmount(), true)));
+        charges.forEach(c -> events.add(new Event(c.getPeriodTo(), c.getAmount(), true)));
         payments.forEach(p -> events.add(new Event(p.getPaidAt(), p.getAmount(), false)));
 
         // Same-date: interest charges before payments so they can be immediately drained
@@ -205,15 +236,12 @@ public class CreditInterestService {
     }
 
     /**
-     * Interest actually paid off by the client and its sub-accounts, using interest-first allocation.
+     * Interest actually paid off by the client's group, using interest-first allocation; zero for a sub-account,
+     * whose group's interest is reported on its parent.
      */
     public BigDecimal computeTotalInterestRecovered(Long clientId) {
-        List<Long> groupIds = new ArrayList<>();
-        groupIds.add(clientId);
-        clientRepository.findByParentClientId(clientId).forEach(child -> groupIds.add(child.getId()));
-        return computeInterestBreakdownBatch(groupIds).values().stream()
-                .map(InterestBreakdown::totalInterestRecovered)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
+        return computeInterestBreakdownBatch(List.of(clientId)).get(clientId)
+                .totalInterestRecovered()
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
@@ -228,24 +256,17 @@ public class CreditInterestService {
         return map;
     }
 
-    /** Business date of the oldest active credit sale (fuel or counter) of the given clients. */
+    /** Business date of the oldest active credit sale (fuel or counter) or opening balance of the given clients. */
     public Optional<LocalDate> findOldestCreditSaleDate(Collection<Long> clientIds) {
         Optional<LocalDate> oldestFuelSale = creditEntryRepository.findOldestSaleDateByClientIds(clientIds);
         Optional<LocalDate> oldestCounterSale = ancillarySaleRepository.findOldestSaleDateByClientIdsAndPaymentMode(clientIds, CREDIT);
-        return Stream.of(oldestFuelSale, oldestCounterSale)
+        Optional<LocalDate> oldestOpeningBalance = clientIds.isEmpty() ? Optional.empty()
+                : openingBalanceRepository.findByClientIdIn(clientIds).stream()
+                        .map(CreditOpeningBalance::getAsOfDate)
+                        .min(Comparator.naturalOrder());
+        return Stream.of(oldestFuelSale, oldestCounterSale, oldestOpeningBalance)
                 .flatMap(Optional::stream)
                 .min(Comparator.naturalOrder());
-    }
-
-    /** Business date of each client's oldest active credit sale (fuel or counter); clients without one are left out. */
-    public Map<Long, LocalDate> findOldestCreditSaleDates(Collection<Long> clientIds) {
-        if (clientIds.isEmpty()) return Map.of();
-        Map<Long, LocalDate> oldestByClient = new HashMap<>();
-        Stream.concat(creditEntryRepository.findOldestSaleDatesByClientIds(clientIds).stream(),
-                        ancillarySaleRepository.findOldestSaleDatesByClientIdsAndPaymentMode(clientIds, CREDIT).stream())
-                .forEach(row -> oldestByClient.merge((Long) row[0], (LocalDate) row[1],
-                        (first, second) -> first.isBefore(second) ? first : second));
-        return oldestByClient;
     }
 
     // ── Manual application (triggered by owner/admin via API) ──────────────────
@@ -319,7 +340,7 @@ public class CreditInterestService {
                                                          LocalDate periodTo, String source, Long appliedByUserId) {
 
         BigDecimal rate = root.getMonthlyInterestRate();
-        if (rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) {
+        if (root.isClosed() || rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) {
             return Optional.empty();
         }
 
@@ -342,6 +363,12 @@ public class CreditInterestService {
     private Optional<CreditInterestCharge> saveChargeIfDue(CreditClient root, DailyPrincipal principal, BigDecimal rate,
                                                            LocalDate periodFrom, LocalDate periodTo, String source,
                                                            Long appliedByUserId) {
+        if (root.getWrittenOffOn() != null && !periodTo.isBefore(root.getWrittenOffOn())) {
+            periodTo = root.getWrittenOffOn().minusDays(1);
+            if (periodTo.isBefore(periodFrom)) {
+                return Optional.empty();
+            }
+        }
         BigDecimal dailyRate = rate.divide(ONE_HUNDRED, 10, RoundingMode.HALF_UP)
                 .divide(DAYS_IN_MONTH, 10, RoundingMode.HALF_UP);
         BigDecimal interest = BigDecimal.ZERO;
@@ -404,6 +431,7 @@ public class CreditInterestService {
             charge.setVoidedAt(waivedAt);
             charge.setVoidedBy(actor.getId());
             charge.setVoidReason(reason);
+            charge.setWaiverKind(InterestWaiverKind.RECALCULATE);
             waivedTotal = waivedTotal.add(charge.getAmount());
         }
         // Waived rows must reach the database before their periods are charged again (unique live period).
@@ -438,6 +466,36 @@ public class CreditInterestService {
                 root.getId(), firstDay, lastDay, waivedTotal, rechargedTotal, actor.getId());
     }
 
+    /**
+     * Charges the days up to the last day interest was ever run for the group that no live charge covers, such as
+     * days left uncharged while a debit was disputed and nothing else was owed. Call after recalculating.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void chargeUncoveredDaysThroughLastRun(Long clientId, User actor) {
+        CreditClient client = clientRepository.findById(clientId)
+                .orElseThrow(() -> new ResourceNotFoundException(EntityType.CREDIT_CLIENT,
+                        "Client not found: " + clientId));
+        Long rootId = client.getParentClientId() != null ? client.getParentClientId() : client.getId();
+        CreditClient root = lockGroupRoot(rootId);
+        List<Long> groupClientIds = groupClientIds(rootId);
+        interestChargeRepository.findLastPeriodToOfAnyChargeByClientIds(groupClientIds).ifPresent(lastRun ->
+                applyInterest(root, groupClientIds, lastRun, RECALCULATED_SOURCE, actor.getId()));
+    }
+
+    /**
+     * Re-charges the charged periods of every group a credit sale dated {@code saleDate} was added to, once per group.
+     * Nothing changes for a group whose charges all end before the sale date.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recalculateChargedInterestForSales(Collection<Long> clientIds, LocalDate saleDate, String reason,
+                                                   User actor) {
+        clientRepository.findAllById(clientIds).stream()
+                .map(client -> client.getParentClientId() != null ? client.getParentClientId() : client.getId())
+                .distinct()
+                .sorted()
+                .forEach(rootId -> recalculateChargedInterestFrom(rootId, saleDate, reason, actor));
+    }
+
     private List<Long> groupClientIds(Long rootId) {
         List<Long> groupClientIds = new ArrayList<>();
         groupClientIds.add(rootId);
@@ -445,27 +503,45 @@ public class CreditInterestService {
         return groupClientIds;
     }
 
-    private record DailyPrincipal(Map<LocalDate, BigDecimal> changesByDay) {
-        BigDecimal on(LocalDate day) {
-            return changesByDay.entrySet().stream()
-                    .filter(change -> !change.getKey().isAfter(day))
-                    .map(Map.Entry::getValue)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-        }
-    }
-
+    /**
+     * An openly disputed sale bears no interest until the dispute is resolved. Credit notes, write-offs and applied
+     * deposits lower the principal from their own date, and an advance refund raises it; a disputed sale credited after
+     * the dispute is lowered from the sale's date, so the credited part never bore interest.
+     */
     private DailyPrincipal loadDailyPrincipal(Collection<Long> clientIds) {
+        CreditDebitCorrections corrections = correctionsReader.of(clientIds);
         Map<LocalDate, BigDecimal> changes = new HashMap<>();
+        for (CreditOpeningBalance balance : openingBalanceRepository.findByClientIdIn(clientIds)) {
+            changes.merge(balance.getAsOfDate(), balance.getAmount(), BigDecimal::add);
+        }
         for (var entry : creditEntryRepository.findActiveByClientIdIn(clientIds)) {
-            changes.merge(entry.getSaleDate(), entry.getAmount(), BigDecimal::add);
+            if (!corrections.isDisputed(CreditDebitType.SALE, entry.getId())) {
+                changes.merge(entry.getSaleDate(), entry.getAmount(), BigDecimal::add);
+            }
         }
         for (AncillarySale sale : ancillarySaleRepository.findByClientIdsAndPaymentMode(clientIds, CREDIT)) {
-            changes.merge(sale.getSaleDate(), sale.getTotalWithGst(), BigDecimal::add);
+            if (!corrections.isDisputed(CreditDebitType.COUNTER_SALE, sale.getId())) {
+                changes.merge(sale.getSaleDate(), sale.getTotalWithGst(), BigDecimal::add);
+            }
         }
         for (CreditPayment payment : paymentRepository.findApprovedByClientIdIn(clientIds)) {
             changes.merge(payment.getPaidAt(), payment.getAmount().negate(), BigDecimal::add);
         }
+        for (CreditAdjustment adjustment : corrections.adjustments()) {
+            if (isSaleCredit(adjustment) && corrections.isDisputed(adjustment.getDebitType(), adjustment.getDebitId())) {
+                continue;
+            }
+            if (adjustment.creditsDebit() && !isSaleCredit(adjustment)) {
+                continue;
+            }
+            changes.merge(adjustment.principalDate(), adjustment.signedAmount(), BigDecimal::add);
+        }
         return new DailyPrincipal(changes);
+    }
+
+    /** Interest and bounce charges are not principal, so a credit note on one leaves the principal alone. */
+    private static boolean isSaleCredit(CreditAdjustment adjustment) {
+        return adjustment.getDebitType() == CreditDebitType.SALE || adjustment.getDebitType() == CreditDebitType.COUNTER_SALE;
     }
 
     /**

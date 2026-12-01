@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -69,6 +70,11 @@ class StaffPasswordResetIntegrationTest extends ApiIntegrationTest {
         mockMvc.perform(get("/api/pumps").cookie(jwt))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        mockMvc.perform(patch("/api/users/me/language").cookie(jwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("language", "hi"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
 
         mockMvc.perform(post("/api/auth/change-password").cookie(jwt)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -100,31 +106,11 @@ class StaffPasswordResetIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void adminResetsStaffBelowThemButNotAnotherAdminOrTheOwner() throws Exception {
-        User admin = saveUser(UserRole.ADMIN, setup.pumpId());
-
-        resetPassword(admin, setup.operator()).andExpect(status().isNoContent());
-        resetPassword(admin, setup.accountant()).andExpect(status().isNoContent());
-        resetPassword(admin, setup.admin()).andExpect(status().isForbidden());
-        resetPassword(admin, setup.owner()).andExpect(status().isNotFound());
-    }
-
-    @Test
     void ownerResetsTheirAdminButNotStaffOfAnotherOwnersPump() throws Exception {
         PumpSetup otherPump = createPumpWithStock("0");
 
         resetPassword(setup.owner(), otherPump.operator()).andExpect(status().isNotFound());
         resetPassword(setup.owner(), setup.admin()).andExpect(status().isNoContent());
-    }
-
-    @Test
-    void superAdminResetsAnOwnerButNotStaffOrThemselves() throws Exception {
-        User superAdmin = saveUser(UserRole.SUPER_ADMIN, null);
-
-        resetPassword(superAdmin, setup.owner()).andExpect(status().isNoContent());
-        resetPassword(superAdmin, setup.manager()).andExpect(status().isForbidden());
-        resetPassword(superAdmin, superAdmin).andExpect(status().isBadRequest());
-        assertThat(userRepository.findById(setup.owner().getId()).orElseThrow().isMustChangePassword()).isTrue();
     }
 
     @Test
@@ -135,8 +121,19 @@ class StaffPasswordResetIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void weakTemporaryPasswordIsRejected() throws Exception {
-        perform(post("/api/users/{userId}/reset-password", setup.operator().getId()), setup.owner(),
+    void adminAndSuperAdminResetOnlyThoseBelowThemAndAWeakTemporaryPasswordIsRejected() throws Exception {
+        User admin = saveUser(UserRole.ADMIN, setup.pumpId());
+        User superAdmin = saveUser(UserRole.SUPER_ADMIN, null);
+
+        resetPassword(admin, setup.operator()).andExpect(status().isNoContent());
+        resetPassword(admin, setup.accountant()).andExpect(status().isNoContent());
+        resetPassword(admin, setup.admin()).andExpect(status().isForbidden());
+        resetPassword(admin, setup.owner()).andExpect(status().isNotFound());
+        resetPassword(superAdmin, setup.owner()).andExpect(status().isNoContent());
+        resetPassword(superAdmin, setup.manager()).andExpect(status().isForbidden());
+        resetPassword(superAdmin, superAdmin).andExpect(status().isBadRequest());
+        assertThat(userRepository.findById(setup.owner().getId()).orElseThrow().isMustChangePassword()).isTrue();
+        perform(post("/api/users/{userId}/reset-password", setup.operator().getId()), admin,
                 Map.of("temporaryPassword", "simple"))
                 .andExpect(status().isBadRequest());
     }

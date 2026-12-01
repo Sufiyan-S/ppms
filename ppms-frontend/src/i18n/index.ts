@@ -2,27 +2,35 @@ import i18n from 'i18next'
 import type { TOptions } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
-import { enResources } from '../locales/en'
+import common from '../locales/en/common.json'
+import nav from '../locales/en/nav.json'
 import { loadDevanagariFont } from './fonts'
-import { DEFAULT_LANGUAGE, NAMESPACES, SUPPORTED_LANGUAGES, isAppLanguage, usesDevanagari } from './languages'
-import type { AppLanguage } from './languages'
+import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, isAppLanguage, usesDevanagari } from './languages'
+import type { AppLanguage, AppNamespace } from './languages'
 
-// English is bundled; every other language is one lazily loaded chunk per namespace.
-const lazyLocaleFiles = import.meta.glob<{ default: Record<string, unknown> }>(['../locales/*/*.json', '!../locales/en/*.json'])
+/** Bundled English for the app shell (loading screen, page titles, menu); every other namespace waits for its page. */
+export const FIRST_SCREEN_NAMESPACES: AppNamespace[] = ['common', 'nav']
 
-function loadLocaleFile(language: string, namespace: string) {
+// Each language and namespace is its own lazily loaded chunk, apart from the bundled first-screen English.
+const lazyLocaleFiles = import.meta.glob<{ default: Record<string, unknown> }>([
+  '../locales/*/*.json',
+  '!../locales/en/common.json',
+  '!../locales/en/nav.json',
+])
+
+export function loadLocaleFile(language: string, namespace: string) {
   const load = lazyLocaleFiles[`../locales/${language}/${namespace}.json`]
   if (!load) return Promise.reject(new Error(`No ${namespace} translations for ${language}`))
   return load().then((module) => module.default)
 }
 
 function applyLanguageToPage(language: string) {
-  if (!isAppLanguage(language)) return
+  if (!isAppLanguage(language) || typeof document === 'undefined') return
   document.documentElement.lang = language
   if (usesDevanagari(language)) void loadDevanagariFont()
 }
 
-/** Loads the language's translations before the first render, so the first screen is not English-then-Hindi. */
+/** Loads the app shell's translations in the language before the first render, so the first screen is not English-then-Hindi. */
 export async function initI18n(language: AppLanguage): Promise<void> {
   if (!i18n.isInitialized) {
     i18n.on('languageChanged', applyLanguageToPage)
@@ -33,18 +41,22 @@ export async function initI18n(language: AppLanguage): Promise<void> {
         lng: language,
         fallbackLng: DEFAULT_LANGUAGE,
         supportedLngs: SUPPORTED_LANGUAGES,
-        ns: NAMESPACES,
+        ns: [...FIRST_SCREEN_NAMESPACES],
         defaultNS: 'common',
-        resources: { en: enResources },
+        resources: { en: { common, nav } },
         partialBundledLanguages: true,
         interpolation: { escapeValue: false },
         react: { useSuspense: false },
-        showSupportNotice: false,
       })
   } else {
     await i18n.changeLanguage(language)
   }
   applyLanguageToPage(language)
+}
+
+/** Resolves once the namespaces are loaded in the current language and its English fallback. */
+export function loadNamespaces(namespaces: readonly AppNamespace[]): Promise<void> {
+  return i18n.loadNamespaces([...namespaces])
 }
 
 /** Switches every screen to the language; resolves once its translations have loaded. */

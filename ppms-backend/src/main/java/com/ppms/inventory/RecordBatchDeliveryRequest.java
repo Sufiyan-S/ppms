@@ -9,6 +9,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -40,11 +41,17 @@ public class RecordBatchDeliveryRequest {
     @DecimalMin(value = "0.01", message = "Bill total must be greater than 0")
     private BigDecimal billTotal;
 
+    /** When the tanker unloaded, on the delivery date; defaults to now for today and to the day's start for an earlier day. */
+    private OffsetDateTime unloadedAt;
+
     /**
      * ID of the tanker (truck) that made this delivery.
      * When provided the backend validates that sum(quantityDelivered) equals the tanker's capacity.
      */
     private Long tankerId;
+
+    /** Left out to book the delivery to the pump's default supplier. */
+    private Long supplierId;
 
     @Data
     public static class LineItem {
@@ -59,5 +66,9 @@ public class RecordBatchDeliveryRequest {
         /** Null is allowed — backend will use the last recorded price for this tank. */
         @DecimalMin(value = "0.0001", message = "Cost price must be greater than 0")
         private BigDecimal costPricePerUnit;
+
+        @NotNull(message = "Receipt check is required")
+        @Valid
+        private ReceiptCheckRequest receiptCheck;
     }
 }

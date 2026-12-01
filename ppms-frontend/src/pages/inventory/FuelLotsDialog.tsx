@@ -13,7 +13,7 @@ import { LitresText } from '../../components/AmountText'
 import { fmtDate } from './inventoryFormat'
 import { formatCurrency } from '../../utils/format'
 
-function lotColumns(t: TFunction<['inventory', 'common']>): DataTableColumn<InventoryLotDetail>[] {
+function lotColumns(t: TFunction<['inventory', 'common']>, canViewCost: boolean): DataTableColumn<InventoryLotDetail>[] {
   return [
   { key: 'date', header: t('lots.inDate'), cell: (lot) => fmtDate(lot.deliveryDate) },
   {
@@ -23,12 +23,12 @@ function lotColumns(t: TFunction<['inventory', 'common']>): DataTableColumn<Inve
       ? <StatusBadge tone="warn" icon={Ruler} label={t('lots.dipAdjustment')} />
       : (lot.invoiceReference ?? '—'),
   },
-  {
+  ...(canViewCost ? [{
     key: 'cost',
     header: t('lots.costPrice'),
     numeric: true,
-    cell: (lot) => lot.isDipAdjustment ? '—' : formatCurrency(Number(lot.costPricePerUnit)),
-  },
+    cell: (lot: InventoryLotDetail) => lot.isDipAdjustment ? '—' : formatCurrency(Number(lot.costPricePerUnit)),
+  }] : []),
   {
     key: 'remaining',
     header: t('lots.remaining'),
@@ -45,10 +45,11 @@ function lotColumns(t: TFunction<['inventory', 'common']>): DataTableColumn<Inve
 }
 
 export function FuelLotsDialog({
-  pumpId, tank, onClose,
+  pumpId, tank, canViewCost, onClose,
 }: {
   pumpId: number
   tank: TankStock
+  canViewCost: boolean
   onClose: () => void
 }) {
   const { t } = useTranslation(['inventory', 'common'])
@@ -76,7 +77,7 @@ export function FuelLotsDialog({
         <DataTable
           caption={t('lots.caption', { tank: tank.tankIdentifier })}
           captionHidden
-          columns={lotColumns(t)}
+          columns={lotColumns(t, canViewCost)}
           rows={lots}
           rowKey={(lot) => lot.id}
         />

@@ -54,7 +54,7 @@ public class UserController {
     /** Any signed-in user may change their own display name. */
     @PatchMapping("/me/profile")
     public ResponseEntity<StaffResponse> updateMyProfile(
-            @RequestBody UpdateProfileRequest request,
+            @Valid @RequestBody UpdateProfileRequest request,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(userService.updateMyProfile(request, currentUser));
     }

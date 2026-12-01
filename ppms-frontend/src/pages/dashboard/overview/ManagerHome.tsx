@@ -1,11 +1,7 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gauge, Truck, Wallet, Zap, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Shift } from '../../../types/shift'
-import type { TankStock } from '../../../api/inventoryApi'
 import { useAuthStore } from '../../../store/authStore'
-import { canPerformAction } from '../../../permissions/permissions'
 import { roleLabel } from '../../../constants/labels'
 import { MoneyText } from '../../../components/AmountText'
 import { StatusBadge } from '../../../components/StatusBadge'
@@ -14,8 +10,6 @@ import { useNow } from '../../../hooks/useNow'
 import { RefreshIndicator } from '../../../components/RefreshIndicator'
 import { PageHeader } from '../../../components/layout/PageHeader'
 import { PageSection } from '../../../components/layout/PageSection'
-import OpenShiftModal from '../../shifts/OpenShiftModal'
-import { RecordDeliveryModal } from '../../inventory/record-delivery/RecordDeliveryModal'
 import { timeOpen } from './overviewFormat'
 
 interface ManagerHeaderProps {
@@ -30,74 +24,6 @@ export function ManagerHeader({ pumpName }: ManagerHeaderProps) {
       title={pumpName ?? t('common:notices.noPumpTitle')}
       description={`${user?.fullName ?? ''} · ${roleLabel(user?.role)}`}
     />
-  )
-}
-
-interface QuickActionsProps {
-  pumpId: number
-  activeShifts: Shift[]
-  tanks: TankStock[]
-}
-
-export function ManagerQuickActions({ pumpId, activeShifts, tanks }: QuickActionsProps) {
-  const { t } = useTranslation(['dashboard', 'common'])
-  const role = useAuthStore((state) => state.user?.role)
-  const [openShiftVisible, setOpenShiftVisible] = useState(false)
-  const [deliveryVisible, setDeliveryVisible] = useState(false)
-
-  return (
-    <section aria-labelledby="quick-actions-heading">
-      <h2 id="quick-actions-heading" className="sr-only">{t('manager.quickActions')}</h2>
-      <div className="grid grid-cols-2 gap-3">
-        {canPerformAction('shift:open', role) && (
-          <QuickActionButton icon={Zap} label={t('manager.openShift')} onClick={() => setOpenShiftVisible(true)} />
-        )}
-        {canPerformAction('inventory:record-dip-check', role) && (
-          <QuickActionLink icon={Gauge} label={t('manager.dipCheck')} to="/dashboard/inventory" />
-        )}
-        {canPerformAction('inventory:record-delivery', role) && (
-          <QuickActionButton icon={Truck} label={t('manager.delivery')} onClick={() => setDeliveryVisible(true)} disabled={tanks.length === 0} />
-        )}
-        {canPerformAction('cash:record-event', role) && (
-          <QuickActionLink icon={Wallet} label={t('manager.cashEntry')} to="/dashboard/cash" />
-        )}
-      </div>
-
-      {openShiftVisible && (
-        <OpenShiftModal pumpId={pumpId} activeShifts={activeShifts} onClose={() => setOpenShiftVisible(false)} />
-      )}
-      {deliveryVisible && (
-        <RecordDeliveryModal
-          pumpId={pumpId}
-          tanks={tanks}
-          isOwnerOrAdmin={role === 'OWNER' || role === 'ADMIN'}
-          canSetBillTotal
-          onClose={() => setDeliveryVisible(false)}
-        />
-      )}
-    </section>
-  )
-}
-
-const QUICK_ACTION_CLASS = 'ui-btn ui-btn-secondary min-h-14 w-full justify-start gap-2 text-sm font-semibold'
-
-function QuickActionButton({ icon: Icon, label, onClick, disabled = false }: {
-  icon: LucideIcon; label: string; onClick: () => void; disabled?: boolean
-}) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`${QUICK_ACTION_CLASS} disabled:opacity-50`}>
-      <Icon size={18} strokeWidth={2} aria-hidden="true" />
-      {label}
-    </button>
-  )
-}
-
-function QuickActionLink({ icon: Icon, label, to }: { icon: LucideIcon; label: string; to: string }) {
-  return (
-    <Link to={to} className={QUICK_ACTION_CLASS}>
-      <Icon size={18} strokeWidth={2} aria-hidden="true" />
-      {label}
-    </Link>
   )
 }
 

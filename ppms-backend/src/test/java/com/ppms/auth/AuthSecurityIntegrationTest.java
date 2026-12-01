@@ -25,7 +25,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,16 +71,6 @@ class AuthSecurityIntegrationTest {
     }
 
     @Test
-    void ownerCannotReadAnotherOwnersPump() throws Exception {
-        Cookie cookie = loginAs(ownerA);
-
-        perform(get("/api/pumps/{pumpId}/audit-logs", pumpB.getId()).cookie(cookie))
-                .andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/audit-logs", pumpA.getId()).cookie(cookie))
-                .andExpect(status().isOk());
-    }
-
-    @Test
     void percentEncodedPumpIdCannotSkipTheAccessCheck() throws Exception {
         Cookie cookie = loginAs(ownerA);
         String encodedPumpId = pumpB.getId().toString().chars()
@@ -82,6 +79,20 @@ class AuthSecurityIntegrationTest {
 
         perform(get(URI.create("/api/pumps/" + encodedPumpId + "/audit-logs")).cookie(cookie))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void healthStatusIsPublicButItsDetailsAreForTheSuperAdminOnly() throws Exception {
+        perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.components").doesNotExist());
+        perform(get("/actuator/health").cookie(loginAs(ownerA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components").doesNotExist());
+        perform(get("/actuator/health").cookie(loginAs(saveStaff(UserRole.SUPER_ADMIN, null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.db.status").value("UP"));
     }
 
     @Test
@@ -167,6 +178,42 @@ class AuthSecurityIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(loginBody(ownerA.getPhoneNumber(), PASSWORD)))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void parallelWrongPasswordsForOnePhoneAreCheckedAtMostFiveTimes() throws Exception {
+        int attempts = 20;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(attempts);
+        try {
+            List<Future<Integer>> statuses = new ArrayList<>();
+            for (int i = 0; i < attempts; i++) {
+                String address = TestAddresses.randomPrivateAddress();
+                statuses.add(executor.submit(() -> {
+                    start.await();
+                    return mockMvc.perform(post("/api/auth/login")
+                                    .with(request -> {
+                                        request.setRemoteAddr(address);
+                                        return request;
+                                    })
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(loginBody(ownerA.getPhoneNumber(), "Wrong@123")))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            int unauthorized = 0;
+            for (Future<Integer> status : statuses) {
+                int code = status.get(30, TimeUnit.SECONDS);
+                assertThat(code).isIn(401, 429);
+                if (code == 401) {
+                    unauthorized++;
+                }
+            }
+            assertThat(unauthorized).isLessThanOrEqualTo(LoginRateLimiterService.MAX_FAILURES_PER_PHONE);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

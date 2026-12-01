@@ -8,7 +8,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -20,8 +22,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,6 +35,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class GlobalExceptionHandlerTest {
+
+    @Test
+    void integrityViolationIsLoggedByConstraintNameWithoutTheRowValues() {
+        DataIntegrityViolationException ex = new DataIntegrityViolationException("could not execute statement",
+                new ConstraintViolationException("duplicate key: Key (phone_number)=(9876543210) already exists",
+                        new SQLException("Key (phone_number)=(9876543210) already exists"), "users_phone_number_key"));
+
+        assertThat(GlobalExceptionHandler.constraintNameOf(ex)).isEqualTo("users_phone_number_key");
+        assertThat(GlobalExceptionHandler.constraintNameOf(new DataIntegrityViolationException(
+                "Key (phone_number)=(9876543210) already exists"))).isEqualTo("unknown");
+    }
 
     private static final String SECRET_DETAIL = "jdbc:postgresql://db-internal:5432/ppms password=hunter2";
 

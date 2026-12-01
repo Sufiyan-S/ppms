@@ -15,7 +15,8 @@ import com.ppms.common.exception.BusinessException;
 import com.ppms.expense.CreateExpenseRequest;
 import com.ppms.expense.ExpenseApprovalStatus;
 import com.ppms.expense.ExpenseCategory;
-import com.ppms.expense.ExpenseController;
+import com.ppms.expense.ExpensePaidFrom;
+import com.ppms.expense.ExpenseService;
 import com.ppms.expense.PumpExpense;
 import com.ppms.expense.PumpExpenseRepository;
 import com.ppms.fuel.FuelType;
@@ -24,6 +25,7 @@ import com.ppms.inventory.InventoryLot;
 import com.ppms.inventory.InventoryLotRepository;
 import com.ppms.inventory.LotConsumptionRepository;
 import com.ppms.inventory.LotStatus;
+import com.ppms.inventory.ReceiptCheckRequest;
 import com.ppms.inventory.RecordDeliveryRequest;
 import com.ppms.pump.DispensaryUnit;
 import com.ppms.pump.DispensaryUnitRepository;
@@ -53,6 +55,7 @@ import com.ppms.user.UserStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -76,6 +79,7 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(PostgresTestContainerConfig.class)
 class ConcurrentUpdateIntegrationTest {
@@ -99,7 +103,7 @@ class ConcurrentUpdateIntegrationTest {
     @Autowired private AncillaryProductRepository ancillaryProductRepository;
     @Autowired private AncillaryStockLotRepository ancillaryLotRepository;
     @Autowired private AncillaryProductPriceRepository ancillaryPriceRepository;
-    @Autowired private ExpenseController expenseController;
+    @Autowired private ExpenseService expenseService;
     @Autowired private PumpExpenseRepository expenseRepository;
 
     private User owner;
@@ -119,6 +123,7 @@ class ConcurrentUpdateIntegrationTest {
                 .name("Pump " + shortId())
                 .address("Test address")
                 .maxDuCount(4)
+                .blindCashCount(false)
                 .build());
         manager = saveUser(UserRole.MANAGER, pump.getId());
         operator = saveUser(UserRole.OPERATOR, pump.getId());
@@ -181,6 +186,9 @@ class ConcurrentUpdateIntegrationTest {
         delivery.setCostPricePerUnit(new BigDecimal("91.00"));
         delivery.setDeliveryDate(TestDates.today());
         delivery.setInvoiceReference("INV-" + shortId());
+        delivery.setReceiptCheck(new ReceiptCheckRequest(new BigDecimal("4000"), new BigDecimal("5000"),
+                List.of(new ReceiptCheckRequest.NozzleReading(nozzle.getId(), new BigDecimal("1000"), new BigDecimal("1000"))),
+                null, null));
 
         CompetitorResult<?> deliveryResult = runWhileRowIsLocked(
                 () -> tankRepository.findByIdForUpdate(tank.getId()).orElseThrow(),
@@ -263,11 +271,12 @@ class ConcurrentUpdateIntegrationTest {
         expense.setAmount(new BigDecimal("600.00"));
         expense.setDescription("Nozzle repair");
         expense.setExpenseDate(TestDates.today());
+        expense.setPaidFrom(ExpensePaidFrom.BANK);
 
         CompetitorResult<PumpExpense> second = runWhileRowIsLocked(
                 () -> pumpLocationRepository.findByIdForUpdate(pump.getId()).orElseThrow(),
-                () -> actingAs(manager, () -> expenseController.createExpense(pump.getId(), expense, manager)),
-                () -> actingAs(manager, () -> expenseController.createExpense(pump.getId(), expense, manager)));
+                () -> actingAs(manager, () -> expenseService.create(pump.getId(), expense, manager)),
+                () -> actingAs(manager, () -> expenseService.create(pump.getId(), expense, manager)));
 
         assertThat(second.failure()).isNull();
         assertThat(second.value().getApprovalStatus()).isEqualTo(ExpenseApprovalStatus.PENDING_APPROVAL);

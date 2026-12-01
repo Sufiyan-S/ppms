@@ -1,12 +1,13 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import type { StaffMember } from '../../api/userApi'
 import { payrollApi } from '../../api/payrollApi'
 import type { PayrollRecord, PayrollStatus } from '../../api/payrollApi'
 import { SkeletonTable } from '../../components/Skeleton'
 import { EmptyState } from '../../components/EmptyState'
 import { useToastStore } from '../../store/toastStore'
 import { parseApiError } from '../../utils/apiError'
+import { MarkPaidDialog } from './MarkPaidDialog'
 import { PayrollGroup } from './PayrollGroup'
 import { STATUS_ORDER, fmtMonthKey } from './payrollFormat'
 import { usePayrollGroups } from './usePayrollGroups'
@@ -17,10 +18,9 @@ import { codeLabel } from '../../constants/labels'
 import { PageSection } from '../../components/layout/PageSection'
 import { FilterBar } from '../../components/layout/FilterBar'
 
-function payrollColumns(staff: StaffMember[]): CsvColumn<PayrollRecord>[] {
-  const nameOf = (userId: number) => staff.find((member) => member.id === userId)?.fullName ?? `User #${userId}`
+function payrollColumns(): CsvColumn<PayrollRecord>[] {
   return [
-    { header: 'Staff', value: (row) => nameOf(row.userId) },
+    { header: 'Staff', value: (row) => row.staffName ?? `User #${row.userId}` },
     { header: 'Period from', value: (row) => row.periodFrom, kind: 'date' },
     { header: 'Period to', value: (row) => row.periodTo, kind: 'date' },
     { header: 'Salary type', value: (row) => codeLabel(row.salaryType) },
@@ -36,24 +36,24 @@ function payrollColumns(staff: StaffMember[]): CsvColumn<PayrollRecord>[] {
 
 interface PayrollRecordsProps {
   pumpId: number
-  staff: StaffMember[]
   records: PayrollRecord[]
   isLoading: boolean
   openGroup: PayrollStatus | null
   onOpenGroupChange: (status: PayrollStatus | null) => void
 }
 
-export function PayrollRecords({ pumpId, staff, records, isLoading, openGroup, onOpenGroupChange }: PayrollRecordsProps) {
+export function PayrollRecords({ pumpId, records, isLoading, openGroup, onOpenGroupChange }: PayrollRecordsProps) {
   const { t } = useTranslation('payroll')
   const { addToast } = useToastStore()
   const qc = useQueryClient()
+  const [payingRecord, setPayingRecord] = useState<PayrollRecord | null>(null)
   const {
     monthOptions, selectedMonth, setSelectedMonth, nameSearch, setNameSearch,
     draftPage, setDraftPage, draftPageSize, setDraftPageSize,
     approvedPage, setApprovedPage, approvedPageSize, setApprovedPageSize,
     paidPage, setPaidPage, paidPageSize, setPaidPageSize,
     filtered, grouped,
-  } = usePayrollGroups(records, staff)
+  } = usePayrollGroups(records)
 
   function toggleGroup(status: PayrollStatus) {
     onOpenGroupChange(openGroup === status ? null : status)
@@ -88,7 +88,7 @@ export function PayrollRecords({ pumpId, staff, records, isLoading, openGroup, o
       actions={(
         <CsvExportButton
           filename={csvFilename(selectedMonth ? `payroll-${selectedMonth}` : 'payroll')}
-          columns={payrollColumns(staff)}
+          columns={payrollColumns()}
           rows={filtered}
         />
       )}
@@ -165,8 +165,8 @@ export function PayrollRecords({ pumpId, staff, records, isLoading, openGroup, o
                   onPageSizeChange={s => { pageState.setPageSize(s); pageState.setPage(0) }}
                   isOpen={openGroup === status}
                   onToggle={() => toggleGroup(status)}
-                  staff={staff}
                   onStatusChange={(recordId, next) => statusMutation.mutate({ recordId, status: next })}
+                  onMarkPaid={setPayingRecord}
                   onDelete={(recordId) => deleteMutation.mutate(recordId)}
                   isPending={statusMutation.isPending}
                   isDeletePending={deleteMutation.isPending}
@@ -176,6 +176,11 @@ export function PayrollRecords({ pumpId, staff, records, isLoading, openGroup, o
           </div>
         )}
       </div>
+      {payingRecord && (
+        <MarkPaidDialog pumpId={pumpId} record={payingRecord}
+          staffName={payingRecord.staffName ?? t('group.staffNumber', { id: payingRecord.userId })}
+          onClose={() => setPayingRecord(null)} />
+      )}
     </PageSection>
   )
 }

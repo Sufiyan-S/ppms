@@ -187,7 +187,7 @@ class BalanceSheetFreshnessIntegrationTest extends ApiIntegrationTest {
     }
 
     private JsonNode generate(String type, Long shiftDefinitionId) throws Exception {
-        return json(perform(post("/api/pumps/{pumpId}/balance-sheets/generate", setup.pumpId()), setup.manager(),
+        return json(perform(post("/api/pumps/{pumpId}/balance-sheets/generate", setup.pumpId()), setup.owner(),
                 generateRequest(type, shiftDefinitionId, today))
                 .andExpect(status().is2xxSuccessful()));
     }
@@ -206,7 +206,7 @@ class BalanceSheetFreshnessIntegrationTest extends ApiIntegrationTest {
     }
 
     private JsonNode sheet(long sheetId) throws Exception {
-        return json(perform(get("/api/pumps/{pumpId}/balance-sheets/{id}", setup.pumpId(), sheetId), setup.manager())
+        return json(perform(get("/api/pumps/{pumpId}/balance-sheets/{id}", setup.pumpId(), sheetId), setup.owner())
                 .andExpect(status().isOk()));
     }
 
@@ -222,7 +222,8 @@ class BalanceSheetFreshnessIntegrationTest extends ApiIntegrationTest {
         request.put("duId", setup.du().getId());
         request.put("operatorId", setup.operator().getId());
         request.put("nozzleReadings", List.of(Map.of("nozzleId", setup.nozzle().getId(),
-                "openingReading", new BigDecimal("1000.000"), "closingReading", new BigDecimal("1010.000"))));
+                // Yesterday's meter range ends where today's shift started from.
+                "openingReading", new BigDecimal("990.000"), "closingReading", new BigDecimal("1000.000"))));
         request.put("cashCollected", new BigDecimal("1000.00"));
         request.put("upiCollected", BigDecimal.ZERO);
         request.put("cardCollected", BigDecimal.ZERO);

@@ -1,5 +1,7 @@
 package com.ppms.superadmin;
 
+import com.ppms.auth.PasswordPolicy;
+import com.ppms.auth.PhoneNumberMasking;
 import com.ppms.user.User;
 import com.ppms.user.UserRepository;
 import com.ppms.user.UserRole;
@@ -59,6 +61,10 @@ public class SuperAdminSeeder implements ApplicationRunner {
         // In production (non-dev profiles) the password MUST be supplied explicitly.
         boolean isDevProfile = activeProfile.contains("dev") || activeProfile.contains("local");
 
+        if (adminPassword != null && !adminPassword.matches(PasswordPolicy.REGEX)) {
+            throw new IllegalStateException("SUPER_ADMIN_PASSWORD does not meet the password policy. "
+                    + PasswordPolicy.MESSAGE);
+        }
         if (adminPassword == null) {
             if (isDevProfile) {
                 log.warn("SuperAdminSeeder: SUPER_ADMIN_PASSWORD not set — using default 'password' for dev. " +
@@ -78,9 +84,10 @@ public class SuperAdminSeeder implements ApplicationRunner {
                 .passwordHash(passwordEncoder.encode(adminPassword))
                 .role(UserRole.SUPER_ADMIN)
                 .status(UserStatus.ACTIVE)
+                .mustChangePassword(true)
                 .build();
 
         userRepository.save(superAdmin);
-        log.info("SuperAdminSeeder: Default SUPER_ADMIN created with phone {}.", adminPhone);
+        log.info("SuperAdminSeeder: Default SUPER_ADMIN created with phone {}.", PhoneNumberMasking.mask(adminPhone));
     }
 }

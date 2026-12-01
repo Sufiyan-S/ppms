@@ -18,7 +18,7 @@ import java.time.OffsetDateTime;
  * monetaryAmount convention: negative = loss, positive = gain.
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class DipPlLineResponse {
 
     /** "DIP_CHECK" or "MAINTENANCE_REMOVAL" */
@@ -45,4 +45,9 @@ public class DipPlLineResponse {
 
     /** DIP_CHECK: notes field; MAINTENANCE_REMOVAL: reason field. May be null. */
     private String notes;
+
+    /** A maintenance removal is valued at purchase cost, so its amount would give the cost away. */
+    public DipPlLineResponse withoutCost() {
+        return toBuilder().monetaryAmount(null).build();
+    }
 }

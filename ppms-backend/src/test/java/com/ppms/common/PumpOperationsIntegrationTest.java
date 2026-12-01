@@ -80,8 +80,8 @@ class PumpOperationsIntegrationTest extends ApiIntegrationTest {
         assertThat(lineList.get(1).get("debitAmount").decimalValue()).isEqualByComparingTo("25.00");
         assertThat(lineList.get(1).get("creditAmount").decimalValue()).isEqualByComparingTo("0");
 
-        perform(patch("/api/pumps/{pumpId}/bank-reconciliation/lines/{lineId}", setup.pumpId(), lineList.get(0).get("id").asLong()),
-                setup.owner(), Map.of("status", "IGNORED"))
+        perform(patch("/api/pumps/{pumpId}/bank-reconciliation/lines/{lineId}", setup.pumpId(), lineList.get(1).get("id").asLong()),
+                setup.owner(), Map.of("status", "IGNORED", "matchNotes", "Bank charges"))
                 .andExpect(status().isOk());
 
         PumpSetup otherPump = createPumpWithStock("500");
@@ -89,65 +89,12 @@ class PumpOperationsIntegrationTest extends ApiIntegrationTest {
         perform(patch("/api/pumps/{pumpId}/bank-reconciliation/lines/{lineId}", setup.pumpId(), lineList.get(1).get("id").asLong()),
                 setup.owner(), Map.of("status", "MATCHED", "matchedShiftId", otherPumpShiftId))
                 .andExpect(status().isNotFound());
-        perform(patch("/api/pumps/{pumpId}/bank-reconciliation/lines/{lineId}", setup.pumpId(), lineList.get(1).get("id").asLong()),
-                setup.owner(), Map.of("status", "MATCHED", "matchedShiftId", openShift()))
+        perform(patch("/api/pumps/{pumpId}/bank-reconciliation/lines/{lineId}", setup.pumpId(), lineList.get(0).get("id").asLong()),
+                setup.owner(), Map.of("status", "MATCHED", "matchedShiftId", openShift(), "matchNotes", "Shift still open"))
                 .andExpect(status().isOk());
         mockMvc.perform(multipart("/api/pumps/{pumpId}/bank-reconciliation/import", setup.pumpId())
                         .file(file).param("bankName", "HDFC").cookie(loginAs(setup.manager())))
                 .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void fuelSaleIsRecordedAgainstAnOpenShiftAndListedForIt() throws Exception {
-        long shiftId = openShift();
-
-        perform(post("/api/pumps/{pumpId}/fuel-transactions", setup.pumpId()), setup.operator(),
-                Map.of("shiftId", shiftId, "nozzleId", setup.nozzle().getId(), "fuelType", "PETROL",
-                        "quantityLitres", new BigDecimal("12.5"), "pricePerUnit", new BigDecimal("100.00"),
-                        "paymentMode", "UPI", "upiReference", "UTR123"))
-                .andExpect(status().is2xxSuccessful());
-
-        JsonNode transactions = json(perform(get("/api/pumps/{pumpId}/fuel-transactions", setup.pumpId())
-                .param("shiftId", Long.toString(shiftId)), setup.manager()).andExpect(status().isOk()));
-        assertThat(transactions.toString()).contains("UTR123");
-    }
-
-    @Test
-    void meterReadingAdjustmentIsRefusedDuringAShiftAndAppliedAfter() throws Exception {
-        long shiftId = openShift();
-        Map<String, Object> adjustment = Map.of("adjustmentType", "CUSTOM_READING", "newReading", new BigDecimal("5000"),
-                "reason", "Meter replaced");
-
-        perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), adjustment).andExpect(status().isBadRequest());
-
-        Map<String, Object> close = new java.util.HashMap<>();
-        close.put("fuelReadings", List.of(Map.of("nozzleId", setup.nozzle().getId(), "endReading", new BigDecimal("1000.000"))));
-        close.put("cashCollected", BigDecimal.ZERO);
-        close.put("upiCollected", BigDecimal.ZERO);
-        close.put("cardCollected", BigDecimal.ZERO);
-        close.put("fleetCardCollected", BigDecimal.ZERO);
-        close.put("creditTotal", BigDecimal.ZERO);
-        perform(post("/api/pumps/{pumpId}/shifts/{id}/close", setup.pumpId(), shiftId), setup.manager(), close)
-                .andExpect(status().is2xxSuccessful());
-
-        perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), adjustment).andExpect(status().is2xxSuccessful());
-        assertThat(nozzleRepository.findById(setup.nozzle().getId()).orElseThrow().getLastReading())
-                .isEqualByComparingTo("5000");
-        assertThat(json(perform(get("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(),
-                setup.nozzle().getId()), setup.owner()).andExpect(status().isOk())).toString()).contains("Meter replaced");
-    }
-
-    @Test
-    void fuelDipLossIsRecordedAndListed() throws Exception {
-        perform(post("/api/pumps/{pumpId}/fuel-dips", setup.pumpId()), setup.owner(),
-                Map.of("tankId", setup.tank().getId(), "litresRemoved", new BigDecimal("2.5"), "reason", "Quality sample",
-                        "dipDate", TestDates.today().toString()))
-                .andExpect(status().is2xxSuccessful());
-
-        assertThat(json(perform(get("/api/pumps/{pumpId}/fuel-dips", setup.pumpId()), setup.owner())
-                .andExpect(status().isOk())).toString()).contains("Quality sample");
     }
 
     @Test
@@ -167,7 +114,7 @@ class PumpOperationsIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void drainedFuelLeavesTheTankAtLotCostAndALaterDipCheckFindsNoExtraLoss() throws Exception {
+    void drainedFuelIsListedLeavesTheTankAtLotCostAndALaterDipCheckFindsNoExtraLoss() throws Exception {
         recordDelivery(setup, "100", "95.00", TestDates.today());
 
         JsonNode entry = json(perform(post("/api/pumps/{pumpId}/fuel-dips", setup.pumpId()), setup.owner(),
@@ -175,6 +122,8 @@ class PumpOperationsIntegrationTest extends ApiIntegrationTest {
                 .andExpect(status().is2xxSuccessful()));
 
         assertThat(entry.get("fuelType").asText()).isEqualTo("PETROL");
+        assertThat(json(perform(get("/api/pumps/{pumpId}/fuel-dips", setup.pumpId()), setup.owner())
+                .andExpect(status().isOk())).toString()).contains("Tank cleaning");
         assertThat(entry.get("monetaryLoss").decimalValue()).isEqualByComparingTo("90950.00");
         assertThat(entry.get("pricePerUnit").decimalValue()).isEqualByComparingTo("90.050");
         assertThat(tankRepository.findById(setup.tank().getId()).orElseThrow().getCurrentStock()).isEqualByComparingTo("90");

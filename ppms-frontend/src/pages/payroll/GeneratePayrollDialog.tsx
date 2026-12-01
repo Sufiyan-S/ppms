@@ -1,9 +1,8 @@
 import { useId, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import type { StaffMember } from '../../api/userApi'
 import { payrollApi } from '../../api/payrollApi'
-import type { GeneratePayrollRequest } from '../../api/payrollApi'
+import type { GeneratePayrollRequest, PayableStaffMember } from '../../api/payrollApi'
 import { SearchableSelect } from '../../components/SearchableSelect'
 import { Modal } from '../../components/Modal'
 import { FormGrid, FormGridFullRow } from '../../components/layout/FormGrid'
@@ -17,13 +16,15 @@ import { codeLabel } from '../../constants/labels'
 
 interface GeneratePayrollDialogProps {
   pumpId: number
-  staff: StaffMember[]
   onGenerated: () => void
   onClose: () => void
 }
 
-/** Calculates a draft salary record: staff and period first, then the review step with shortfall deductions. */
-export function GeneratePayrollDialog({ pumpId, staff, onGenerated, onClose }: GeneratePayrollDialogProps) {
+/**
+ * Calculates a draft salary record: staff and period first, then the review step with shortfall deductions.
+ * The staff list is everyone payable for the period, including inactive staff and staff since moved to another pump.
+ */
+export function GeneratePayrollDialog({ pumpId, onGenerated, onClose }: GeneratePayrollDialogProps) {
   const { t } = useTranslation(['payroll', 'common'])
   const { addToast } = useToastStore()
   const qc = useQueryClient()
@@ -52,25 +53,38 @@ export function GeneratePayrollDialog({ pumpId, staff, onGenerated, onClose }: G
     },
   })
 
+  const days = periodDays(form.periodFrom, form.periodTo)
+  const { data: payableStaff = [] } = useQuery({
+    queryKey: ['payroll', pumpId, 'payable-staff', form.periodFrom, form.periodTo],
+    queryFn: () => payrollApi.getPayableStaff(pumpId, form.periodFrom, form.periodTo),
+    enabled: days !== null,
+  })
+  const selectedStaff = payableStaff.find((s) => s.id === form.userId)
+
   const stillNeeded = [
-    ...(!form.userId ? [t('generate.stillNeeded.staff')] : []),
+    ...(!selectedStaff ? [t('generate.stillNeeded.staff')] : []),
     ...(!form.periodFrom || !form.periodTo ? [t('generate.stillNeeded.period')] : []),
   ]
-  const days = periodDays(form.periodFrom, form.periodTo)
+
+  const staffLabel = (s: PayableStaffMember) => [
+    `${s.fullName} — ${codeLabel(s.role)}`,
+    ...(s.movedToAnotherPump ? [t('generate.movedHint')] : []),
+    ...(!s.active ? [t('generate.inactiveHint')] : []),
+  ].join(' · ')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.userId) { setFormError(t('generate.staffRequired')); return }
+    if (!selectedStaff) { setFormError(t('generate.staffRequired')); return }
     if (!form.periodFrom || !form.periodTo) { setFormError(t('generate.periodRequired')); return }
     setFormError(null)
     setReviewing(true)
   }
 
-  if (reviewing && form.userId > 0) {
+  if (reviewing && selectedStaff) {
     return (
       <ReviewModal
         form={form}
-        selectedStaff={staff.find((s) => s.id === form.userId)}
+        selectedStaff={selectedStaff}
         pumpId={pumpId}
         formError={formError}
         isPending={generateMutation.isPending}
@@ -83,7 +97,7 @@ export function GeneratePayrollDialog({ pumpId, staff, onGenerated, onClose }: G
   return (
     <Modal
       title={t('generate.title')}
-      subtitle={staff.find((s) => s.id === form.userId)?.fullName ?? t('generate.subtitle')}
+      subtitle={selectedStaff?.fullName ?? t('generate.subtitle')}
       tone="info"
       size="md-wide"
       onClose={onClose}
@@ -108,7 +122,7 @@ export function GeneratePayrollDialog({ pumpId, staff, onGenerated, onClose }: G
             value={form.userId ? form.userId.toString() : ''}
             onChange={v => setForm(f => ({ ...f, userId: parseInt(v) || 0 }))}
             placeholder={t('generate.selectStaff')}
-            options={staff.map((s) => ({ value: s.id.toString(), label: `${s.fullName} — ${codeLabel(s.role)}` }))}
+            options={payableStaff.map((s) => ({ value: s.id.toString(), label: staffLabel(s) }))}
           />
         </FormGridFullRow>
 

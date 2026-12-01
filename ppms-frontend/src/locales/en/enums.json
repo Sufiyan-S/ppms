@@ -8,6 +8,7 @@
   "AMOUNT_EXTENSION": "Amount extension",
   "ANCILLARY": "Ancillary",
   "ANCILLARY_LOW_STOCK": "Ancillary low stock",
+  "ANCILLARY_SALE": "Product sale",
   "APPROVED": "Approved",
   "AUTO_CLOSED_OVERDUE": "Auto closed overdue",
   "AUTO_CLOSED_SHIFT": "Auto closed shift",
@@ -133,6 +134,7 @@
   "PAYMENT_MODE": "Payment mode",
   "PAYMENT_TYPE": "Payment type",
   "PAYROLL_RECORD": "Payroll record",
+  "PAYROLL": "Payroll",
   "PENDING_APPROVAL": "Pending approval",
   "PENDING_APPROVALS": "Pending approvals",
   "PENDING_INVESTIGATION": "Pending investigation",
@@ -171,6 +173,7 @@
   "SELLING_PRICE_PER_UNIT": "Selling price per unit",
   "SETTLEMENT": "Settlement",
   "SETTLEMENT_DATE": "Settlement date",
+  "SETTLEMENT_OVERDUE": "Settlement overdue",
   "SETTLEMENT_REMINDER": "Settlement reminder",
   "SETUP_INCOMPLETE": "Setup incomplete",
   "SHIFT": "Shift",
@@ -180,6 +183,8 @@
   "SHIFT_OVERDUE": "Shift overdue",
   "SHIFT_PLAN": "Shift plan",
   "SHIFT_PLAN_ENTRY": "Shift plan entry",
+  "SHIFT_RELIEF": "Break",
+  "STAFF_ADVANCE": "Staff advance",
   "SHORT": "Short",
   "SPEED_DIESEL": "Speed Diesel",
   "SPEED_PETROL": "Speed Petrol",
@@ -191,6 +196,7 @@
   "SUNDAY": "Sunday",
   "SUPER_ADMIN": "Super admin",
   "SUPPLIER": "Supplier",
+  "SUPPLIER_PAYMENT": "Supplier payment",
   "TANK": "Tank",
   "TANKER": "Tanker",
   "TANK_ID": "Tank",
@@ -249,11 +255,83 @@
     },
     "PRICE_CHANGE_OPEN_SHIFT": {
       "title": "Fuel Price Changed With Open Shifts",
-      "message": "{{fuelTypeCode}} price updated to ₹{{price}} but {{openShiftCount}} shift(s) are still open. They will settle at the old price. Close all open shifts to avoid balance discrepancies."
+      "message": "{{fuelTypeCode}} price updated to ₹{{price}} but {{openShiftCount}} shift(s) are still open. Litres after the meter readings taken at the change are charged at the new price."
     },
     "SETTLEMENT_REMINDER": {
       "title": "{{paymentTypeCode}} Settlement Reminder",
-      "message": "Record today's {{paymentTypeCode}} settlement — amount received in bank account. Go to Settlements to log the credit."
+      "message": "Record today's {{paymentTypeCode}} settlement — ₹{{pendingAmount}} pending. Go to Settlements to log the credit."
+    },
+    "SETTLEMENT_OVERDUE": {
+      "title": "{{paymentTypeCode}} settlement overdue",
+      "message": "₹{{amount}} of {{paymentTypeCode}} collections since {{fromDate}} is past T+2 and not in the bank yet. Record the settlement or follow up with the bank."
+    },
+    "WET_STOCK_LOSS": {
+      "title": "Fuel Loss Above Limit",
+      "message": "{{tankName}} ({{fuelTypeCode}}) lost {{lossLitres}} L in the last {{days}} days — {{lossPercent}}% of {{salesLitres}} L sold, above the {{limitPercent}}% limit. Check for leaks, meter errors or theft."
+    },
+    "DELIVERY_SHORTAGE": {
+      "title": "Short Tanker Delivery",
+      "message": "{{tankName}} ({{fuelTypeCode}}) received {{shortLitres}} L less than invoice {{invoiceReference}} — {{shortPercent}}% short. A claim for ₹{{claimAmount}} has been raised."
+    },
+    "CASH_DROP_PENDING": {
+      "title": "Cash Drop to Confirm",
+      "message": "{{operatorName}} dropped ₹{{amount}} into the safe from shift #{{shiftId}}. Count it and confirm or reject it."
+    },
+    "SAFE_COUNT_VARIANCE": {
+      "title": "Safe Count Differs",
+      "message": "{{countedByName}} counted ₹{{countedAmount}} in the safe against ₹{{expectedAmount}} expected: {{varianceTypeCode}} by ₹{{amount}}."
+    },
+    "DAY_CLOSED": {
+      "title": "Day Closed",
+      "message": "{{closedByName}} closed {{date}}. Review the summary and approve it."
+    },
+    "DAY_REOPENED": {
+      "title": "Day Re-opened",
+      "message": "{{reopenedByName}} re-opened {{date}}: {{reason}}"
+    },
+    "DAY_CLOSE_COMMENT": {
+      "title": "Day Close Message",
+      "message": "{{authorName}} wrote about {{date}}: {{message}}"
+    },
+    "CREDIT_REMINDERS_DUE": {
+      "title": "Credit Reminders Due",
+      "message": "Overdue credit clients due a reminder today: {{count}}. Open Credit → Collections."
+    },
+    "CREDIT_HOLD_PLACED": {
+      "title": "Credit Put on Hold",
+      "message": "{{clientName}} is {{daysOverdue}} days overdue, so new credit is on hold until they pay."
+    },
+    "CREDIT_PROMISE_MISSED": {
+      "title": "Promise to Pay Missed",
+      "message": "{{clientName}} promised ₹{{amount}} by {{promisedDate}} but paid ₹{{paidAmount}}. Reminders have resumed."
+    },
+    "VEHICLE_CREDIT_FLAGGED": {
+      "title": "Credit Vehicle Flagged",
+      "message": "Credit for {{clientName}} was given today to a vehicle outside its rules ({{registration}}). Check the client's Vehicles tab."
+    },
+    "LEAKAGE_RADAR_WEEKLY": {
+      "title": "Radar: Worth a Look",
+      "message": "Over the last {{days}} days, {{people}} people, {{nozzles}} nozzles and {{tanks}} tanks scored Watch or High. Open Radar to see why."
+    },
+    "CREDIT_PAYMENT_REVERSED": {
+      "title": "Credit Payment Reversed",
+      "message": "{{reversedByName}} reversed {{clientName}}'s payment of ₹{{amount}} dated {{paidAt}}: {{reason}}"
+    },
+    "CREDIT_PORTAL_LOCKED": {
+      "title": "Balance Page Locked",
+      "message": "After 5 wrong PINs, balance lookups for this number are locked for {{minutes}} minutes."
+    },
+    "CREDIT_CLIENT_PHONE_CHANGED": {
+      "title": "Client Phone Changed",
+      "message": "The phone number of {{clientName}} was changed. Their balance page is off until a new PIN is set."
+    },
+    "PETTY_CASH_COUNT_VARIANCE": {
+      "title": "Petty Cash Count Differs",
+      "message": "{{countedByName}} counted ₹{{countedAmount}} in petty cash against ₹{{expectedAmount}} expected: {{varianceTypeCode}} by ₹{{amount}}."
+    },
+    "SHIFT_CASH_DISCREPANCY": {
+      "title": "Shift Cash {{discrepancyTypeCode}}",
+      "message": "{{operatorName}}'s shift {{shiftName}} on {{shiftDate}} closed {{discrepancyTypeCode}} by ₹{{amount}}."
     }
   },
   "serverTexts": {
@@ -331,8 +409,18 @@
     "STALE_SHIFT_CLOSED": "Shift #{{shiftId}} was closed after this sheet was generated.",
     "STALE_CASH_RECOVERED": "Cash was recovered for the shortage on Shift #{{shiftId}} after this sheet was generated.",
     "STALE_PRODUCT_COST_CORRECTED": "The purchase cost of '{{productName}}' was corrected from ₹{{oldCost}} to ₹{{newCost}} after this sheet was generated.",
+    "STALE_COUNTER_SALE_RECORDED": "A sale of {{units}} unit(s) of '{{productName}}' was recorded after this sheet was generated.",
     "STALE_DIP_CHECK_RECORDED": "A dip check on tank '{{tankIdentifier}}' was recorded after this sheet was generated.",
     "STALE_FUEL_COST_CORRECTED": "The purchase cost of {{fuelTypeCode}} delivery (invoice {{invoiceReference}}) was corrected ₹{{oldCost}} → ₹{{newCost}}/L after this sheet was generated.",
+    "STALE_DELIVERY_CHANGED": "The tanker delivery with invoice {{invoiceReference}} was recorded, edited or deleted after this sheet was generated.",
+    "STALE_EXPENSE_CHANGED": "Expense #{{expenseId}} was recorded, approved or rejected after this sheet was generated.",
+    "STALE_CREDIT_PAYMENT_CHANGED": "Credit payment #{{paymentId}} was recorded, approved or rejected after this sheet was generated.",
+    "STALE_SETTLEMENT_CHANGED": "Settlement #{{settlementId}} was recorded or voided after this sheet was generated.",
+    "STALE_METER_AMENDED": "The meter reading of nozzle #{{nozzleId}} was amended after this sheet was generated.",
+    "STALE_DISCREPANCY_RESOLVED": "The discrepancy on Shift #{{shiftId}} was resolved after this sheet was generated.",
+    "STALE_DAY_REOPENED": "{{date}} was re-opened after this sheet was generated.",
+    "STALE_SHIFT_AMENDED": "Shift #{{shiftId}} was amended after this sheet was generated.",
+    "STALE_PAYROLL_PAID": "Payroll #{{payrollId}} was marked paid on this day after this sheet was generated.",
     "PERIOD_DAY_END": "Day End · {{date}}",
     "PERIOD_DAY_END_UP_TO": "Day End · {{date}} (up to {{time}})",
     "PERIOD_SHIFT": "{{shiftName}} · {{date}}",
@@ -341,6 +429,75 @@
     "PERIOD_SHIFT_REVISION": "{{shiftName}} · {{date}} #{{revision}}",
     "SETUP_FUEL_PRICES_SET": "Prices set for every fuel sold",
     "SETUP_FUEL_PRICES_UNPRICED_one": "{{count}} fuel without a price",
-    "SETUP_FUEL_PRICES_UNPRICED_other": "{{count}} fuels without a price"
-  }
+    "SETUP_FUEL_PRICES_UNPRICED_other": "{{count}} fuels without a price",
+    "ATTENTION_WET_STOCK_LOSS_one": "{{count}} tank losing more fuel than its limit over the last {{days}} days",
+    "ATTENTION_WET_STOCK_LOSS_other": "{{count}} tanks losing more fuel than their limit over the last {{days}} days",
+    "ATTENTION_MISSING_DIPS_one": "{{count}} tank with no dip reading yesterday",
+    "ATTENTION_MISSING_DIPS_other": "{{count}} tanks with no dip reading yesterday",
+    "ATTENTION_SHORTAGE_CLAIMS_OPEN_one": "{{count}} shortage claim raised more than {{days}} days ago and still open",
+    "ATTENTION_SHORTAGE_CLAIMS_OPEN_other": "{{count}} shortage claims raised more than {{days}} days ago and still open",
+    "ATTENTION_PENDING_CASH_DROPS_one": "{{count}} cash drop waiting to be confirmed in the safe",
+    "ATTENTION_PENDING_CASH_DROPS_other": "{{count}} cash drops waiting to be confirmed in the safe",
+    "ATTENTION_DAY_CLOSES_UNAPPROVED_one": "{{count}} closed day waiting for your approval",
+    "ATTENTION_DAY_CLOSES_UNAPPROVED_other": "{{count}} closed days waiting for your approval",
+    "PAYMENT_REVERSAL_DETAILS": "Payment of {{paidAt}} reversed: {{reason}}",
+    "BOUNCE_CHARGE_DETAILS": "Bounce charge for the payment of {{paidAt}}",
+    "CREDIT_OPENING_BALANCE": "Opening balance",
+    "ATTENTION_STOCK_SHORTFALL_one": "Stock went negative: {{count}} shift sold {{litres}} L more than the tanks held — record the missing delivery",
+    "ATTENTION_STOCK_SHORTFALL_other": "Stock went negative: {{count}} shifts sold {{litres}} L more than the tanks held — record the missing delivery",
+    "STALE_CREDIT_ACCOUNT_CHANGED": "A credit note, write-off, deposit or advance refund was recorded for credit client #{{clientId}} after this sheet was generated.",
+    "STALE_EXPENSE_VOIDED": "Expense #{{expenseId}} was voided after this sheet was generated.",
+    "STALE_CHARGEBACK_RECORDED": "Chargeback or refund #{{chargebackId}} was recorded after this sheet was generated."
+  },
+  "WET_STOCK_LOSS": "Fuel loss above limit",
+  "RAISED": "Raised",
+  "SETTLED": "Settled",
+  "NOT_CHECKED": "Not checked",
+  "SHORTAGE_CLAIM": "Shortage claim",
+  "SHORTAGE_CLAIMS_OPEN": "Open shortage claims",
+  "DELIVERY_SHORTAGE": "Short delivery",
+  "DEPOSIT": "Bank deposit",
+  "BANK_DEPOSIT": "Bank deposit",
+  "CASH_DROP": "Cash drop",
+  "CASH_EVENT": "Cash movement",
+  "DEPOSIT_SLIP": "Deposit slip",
+  "PENDING": "Pending",
+  "PENDING_CASH_DROPS": "Cash drops to confirm",
+  "CASH_DROP_PENDING": "Cash drop to confirm",
+  "SAFE_COUNT_VARIANCE": "Safe count difference",
+  "DAY_CLOSES_UNAPPROVED": "Closed days to approve",
+  "DAY_CLOSED": "Day closed",
+  "DAY_REOPENED": "Day re-opened",
+  "DAY_CLOSE_COMMENT": "Day close message",
+  "ON_HOLD": "On hold",
+  "CREDIT_HOLD_OVERRIDE": "Credit hold override",
+  "CREDIT_STATEMENT": "Credit statement",
+  "CREDIT_PROMISE": "Promise to pay",
+  "CREDIT_REMINDERS_DUE": "Credit reminders due",
+  "CREDIT_HOLD_PLACED": "Credit put on hold",
+  "CREDIT_PROMISE_MISSED": "Promise to pay missed",
+  "VEHICLE": "Vehicle",
+  "VEHICLE_CREDIT_FLAGGED": "Credit vehicle flagged",
+  "LEAKAGE_RADAR_WEEKLY": "Radar: worth a look",
+  "CHEQUE": "Cheque",
+  "REVERSED": "Reversed",
+  "PAYMENT_REVERSAL": "Payment reversal",
+  "BOUNCE_CHARGE": "Bounce charge",
+  "CREDIT_PAYMENT_REVERSED": "Credit payment reversed",
+  "NEAR_LIMIT": "Near limit",
+  "APPLIED": "Applied",
+  "CREDIT_PORTAL_LOCKED": "Balance page locked",
+  "CREDIT_CLIENT_PHONE_CHANGED": "Client phone changed",
+  "CREDIT_DISPUTE": "Dispute",
+  "CREDIT_NOTE": "Credit note",
+  "SAFE": "Safe",
+  "PETTY_CASH": "Petty cash",
+  "BANK": "Bank",
+  "OWNER_POCKET": "Owner's pocket",
+  "VOIDED": "Voided",
+  "CHARGEBACK": "Chargeback",
+  "REFUND": "Refund",
+  "MONTH_CLOSE": "Month close",
+  "PETTY_CASH_COUNT_VARIANCE": "Petty cash count difference",
+  "SHIFT_CASH_DISCREPANCY": "Shift cash short or excess"
 }

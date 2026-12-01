@@ -3,6 +3,8 @@ package com.ppms.report;
 import com.ppms.adjustment.FuelDipEntry;
 import com.ppms.adjustment.FuelDipEntryRepository;
 import com.ppms.inventory.DipCheck;
+import com.ppms.inventory.FuelCostAdjustment;
+import com.ppms.inventory.FuelCostAdjustmentRepository;
 import com.ppms.shift.ShiftCreditEntryRepository;
 import com.ppms.fuel.FuelType;
 import com.ppms.inventory.InventoryLot;
@@ -38,22 +40,25 @@ class BalanceSheetInputsCollector {
     private final ShiftCreditEntryRepository shiftCreditEntryRepository;
     private final UndergroundTankRepository tankRepository;
     private final BalanceSheetSupportService supportService;
+    private final FuelCostAdjustmentRepository costAdjustmentRepository;
     record FuelSales(Map<FuelType, BigDecimal> litresByFuel,
                              Map<FuelType, BigDecimal> expectedRevenueByFuel,
                              Map<Long, List<ShiftFuelReading>> readingsByShift) {}
 
     record CostOfGoods(Map<FuelType, BigDecimal> byFuel, BigDecimal total) {}
 
-    record Deliveries(Map<FuelType, BigDecimal> litresByFuel, Map<FuelType, BigDecimal> costByFuel) {
-        static final Deliveries NONE = new Deliveries(Map.of(), Map.of());
+    /** Litres that reached the tank, the invoice cost, and the litres invoiced beyond what was received. */
+    record Deliveries(Map<FuelType, BigDecimal> litresByFuel, Map<FuelType, BigDecimal> costByFuel,
+                      Map<FuelType, BigDecimal> shortageLitresByFuel) {
+        static final Deliveries NONE = new Deliveries(Map.of(), Map.of(), Map.of());
     }
 
     record DipLosses(Map<FuelType, BigDecimal> litresByFuel, Map<FuelType, BigDecimal> amountByFuel,
                              BigDecimal totalAmount) {}
 
     /**
-     * Litres sold and expected revenue per fuel type. Revenue uses each reading's price snapshot so it matches
-     * the shifts' totalAmountDue even after a price change.
+     * Litres sold and expected revenue per fuel type. Revenue uses each reading's segment-priced amount so it matches
+     * the shifts' totalAmountDue, including litres sold after a price change during the shift.
      */
     FuelSales sumFuelSales(List<Long> shiftIds) {
         List<ShiftFuelReading> readings = shiftFuelReadingRepository.findByShiftIdIn(shiftIds);
@@ -62,8 +67,8 @@ class BalanceSheetInputsCollector {
         for (ShiftFuelReading r : readings) {
             BigDecimal units = r.getUnitsSold() != null ? r.getUnitsSold() : BigDecimal.ZERO;
             litresByFuel.merge(r.getFuelType(), units, BigDecimal::add);
-            if (r.getPriceSnapshot() != null && units.compareTo(BigDecimal.ZERO) > 0) {
-                expectedRevByFuel.merge(r.getFuelType(), units.multiply(r.getPriceSnapshot()), BigDecimal::add);
+            if (units.compareTo(BigDecimal.ZERO) > 0) {
+                expectedRevByFuel.merge(r.getFuelType(), r.amountDue(), BigDecimal::add);
             }
         }
         return new FuelSales(litresByFuel, expectedRevByFuel,
@@ -94,14 +99,37 @@ class BalanceSheetInputsCollector {
         return new CostOfGoods(cogsByFuel, total.setScale(2, RoundingMode.HALF_UP));
     }
 
+    /** A day's cost of goods also carries the credit-note adjustments dated on it for fuel used on earlier days. */
+    CostOfGoods sumCostOfGoods(List<Long> shiftIds, Long pumpId, LocalDate reportDate) {
+        CostOfGoods fromShifts = sumCostOfGoods(shiftIds);
+        List<FuelCostAdjustment> adjustments =
+                costAdjustmentRepository.findByPumpIdAndAdjustmentDateBetween(pumpId, reportDate, reportDate);
+        if (adjustments.isEmpty()) {
+            return fromShifts;
+        }
+        Map<FuelType, BigDecimal> byFuel = new EnumMap<>(FuelType.class);
+        byFuel.putAll(fromShifts.byFuel());
+        BigDecimal total = fromShifts.total();
+        for (FuelCostAdjustment adjustment : adjustments) {
+            byFuel.merge(adjustment.getFuelType(), adjustment.getAmount(), BigDecimal::add);
+            total = total.add(adjustment.getAmount());
+        }
+        return new CostOfGoods(byFuel, total.setScale(2, RoundingMode.HALF_UP));
+    }
+
     Deliveries sumDeliveries(Long pumpId, ReportPeriod period) {
         Map<FuelType, BigDecimal> litresByFuel = new EnumMap<>(FuelType.class);
         Map<FuelType, BigDecimal> costByFuel = new EnumMap<>(FuelType.class);
+        Map<FuelType, BigDecimal> shortageByFuel = new EnumMap<>(FuelType.class);
         for (TankerDelivery d : tankerDeliveryRepository.findByPumpIdAndDeliveryDateGreaterThanEqualAndDeliveryDateLessThan(pumpId, period.start(), period.end())) {
-            litresByFuel.merge(d.getFuelType(), d.getQuantityDelivered(), BigDecimal::add);
+            litresByFuel.merge(d.getFuelType(), d.litresAddedToTank(), BigDecimal::add);
             costByFuel.merge(d.getFuelType(), d.getQuantityDelivered().multiply(d.getCostPricePerUnit()), BigDecimal::add);
+            BigDecimal shortage = d.getQuantityDelivered().subtract(d.litresAddedToTank());
+            if (shortage.signum() > 0) {
+                shortageByFuel.merge(d.getFuelType(), shortage, BigDecimal::add);
+            }
         }
-        return new Deliveries(litresByFuel, costByFuel);
+        return new Deliveries(litresByFuel, costByFuel, shortageByFuel);
     }
 
     /** Credit sold per fuel type; voided entries are cancelled sales and are left out. */

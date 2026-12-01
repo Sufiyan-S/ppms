@@ -1,5 +1,4 @@
 import { screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { pumpApi } from '../../api/pumpApi'
 import type { PumpSummary } from '../../api/pumpApi'
@@ -9,7 +8,10 @@ import { renderWithProviders } from '../../test/renderWithProviders'
 import SetupPage from './SetupPage'
 
 vi.mock('../../api/pumpApi', () => ({
-  pumpApi: { getMyPumps: vi.fn(), getSetupChecklist: vi.fn(), getCurrentPrices: vi.fn(), setFuelPrice: vi.fn() },
+  pumpApi: {
+    getMyPumps: vi.fn(), getSetupChecklist: vi.fn(), getCurrentPrices: vi.fn(), setFuelPrice: vi.fn(),
+    getOpenNozzles: vi.fn().mockResolvedValue([]),
+  },
 }))
 
 const pump: PumpSummary = {
@@ -29,22 +31,32 @@ describe('SetupPage for a manager', () => {
     vi.mocked(pumpApi.getCurrentPrices).mockResolvedValue([
       { id: 1, pumpId: 3, fuelType: 'DIESEL', pricePerUnit: 90, effectiveFrom: new Date().toISOString(), setByUserId: 1 },
     ])
-    vi.mocked(pumpApi.setFuelPrice).mockResolvedValue({ openShiftsWarning: null } as never)
+    vi.mocked(pumpApi.setFuelPrice).mockResolvedValue({ splitNozzleCount: 0 } as never)
   })
 
-  it('shows the fuel price cards and lets the manager save a new price', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<SetupPage />, { route: '/dashboard/setup' })
+  it('shows today\'s fuel prices read-only, without steps, hub, staff or a way to change a price', async () => {
+    renderWithProviders(<SetupPage />, { route: '/dashboard/setup?action=set-fuel-prices' })
 
     const diesel = await screen.findByRole('article', { name: 'Diesel' })
     expect(await within(diesel).findByText('₹90.00')).toBeInTheDocument()
-
-    const input = within(diesel).getByRole('spinbutton', { name: 'New price (Diesel)' })
-    await user.type(input, '91.25')
-    expect(input).toHaveAccessibleDescription('Up ₹1.25 (+1.4%) from ₹90.00')
-
-    await user.click(screen.getByRole('button', { name: 'Save prices' }))
-    expect(vi.mocked(pumpApi.setFuelPrice).mock.calls[0][0]).toEqual({ pumpId: 3, fuelType: 'DIESEL', pricePerUnit: 91.25 })
+    expect(screen.queryByRole('navigation', { name: 'Setup steps' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'All settings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Staff' })).not.toBeInTheDocument()
+    expect(within(diesel).queryByRole('spinbutton')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save prices' })).not.toBeInTheDocument()
     expect(pumpApi.getSetupChecklist).not.toHaveBeenCalled()
+  })
+
+  it('tells the manager to ask the owner when prices were not set today, with no Same prices button', async () => {
+    vi.mocked(pumpApi.getCurrentPrices).mockResolvedValue([
+      { id: 1, pumpId: 3, fuelType: 'DIESEL', pricePerUnit: 90, effectiveFrom: '2026-01-01T00:00:00Z', setByUserId: 1 },
+    ])
+    renderWithProviders(<SetupPage />, { route: '/dashboard/setup' })
+
+    const alert = await screen.findByRole('status')
+    expect(alert).toHaveTextContent('Fuel prices not updated today')
+    expect(alert).toHaveTextContent('Ask the owner or an admin to set today\'s prices.')
+    expect(screen.queryByRole('button', { name: 'Same prices' })).not.toBeInTheDocument()
+    expect(pumpApi.setFuelPrice).not.toHaveBeenCalled()
   })
 })

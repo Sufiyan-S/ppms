@@ -11,7 +11,7 @@
   },
   "sections": {
     "duUsage": "{{used}}/{{max}} DUs",
-    "managerNote": "You can update daily fuel prices below. Other pump settings are managed by your Owner or Admin.",
+    "managerNote": "Today's fuel prices are shown below. Prices and other pump settings are managed by your Owner or Admin.",
     "notConfigured": "Not configured",
     "nozzles": {
       "none": "No dispensers yet",
@@ -54,18 +54,59 @@
     },
     "gst": {
       "summary": "GSTIN {{gstin}}"
+    },
+    "import": {
+      "summary": "Bring in staff, credit clients, products and tank stock from Excel"
     }
   },
   "settings": {
     "saved": "Settings saved",
     "saveFailed": "Failed to save settings",
-    "invalidAmount": "Enter a valid positive amount, or leave blank to disable escalation.",
-    "explanation": "When a shift closes with a discrepancy above this amount, only Owner or Admin can resolve it. Managers will see it as locked. Leave blank to disable escalation.",
+    "invalidAmount": "Enter an amount of ₹0 or more.",
+    "explanation": "When a shift closes with a discrepancy above this amount, only Owner or Admin can resolve it. Managers will see it as locked. ₹0 sends every discrepancy to the Owner or Admin.",
     "thresholdLabel": "Owner approval limit",
     "effectOn": "Shortages or overages above {{amount}} will need Owner or Admin to resolve.",
-    "effectOff": "Blank: managers can resolve every discrepancy.",
     "save": "Save settings",
-    "escalationTitle": "Owner approval for discrepancies"
+    "escalationTitle": "Owner approval for discrepancies",
+    "receiptTitle": "Tanker receipt check",
+    "receiptExplanation": "How far what reaches the tank may differ from the invoice before a delivery is flagged. A shortage beyond this raises a claim against the supplier.",
+    "receiptToleranceLabel": "Short / over tolerance",
+    "receiptToleranceEffect": "A delivery more than {{percent}}% short or over the invoiced litres is flagged.",
+    "receiptToleranceInvalid": "Enter a share above 0 and at most {{max}}%.",
+    "densityToleranceLabel": "Density tolerance",
+    "densityToleranceEffect": "Observed and invoice density more than {{tolerance}} kg/m³ apart is flagged.",
+    "densityToleranceInvalid": "Enter a value above 0 and at most {{max}} kg/m³.",
+    "safeTitle": "Safe count",
+    "safeExplanation": "How far a count of the safe may differ from what the cash ledger says before the owner is notified.",
+    "safeToleranceLabel": "Safe count tolerance",
+    "safeToleranceEffect": "A count more than {{amount}} short or over notifies the owner.",
+    "safeToleranceInvalid": "Enter an amount from ₹0 to {{max}}.",
+    "safeCutoffLabel": "Cut-off for yesterday's count",
+    "safeCutoffEffect": "Until {{time}} a manager may still count the safe for yesterday; after that only an owner or admin can, with a reason.",
+    "safeCutoffInvalid": "Enter a time of day.",
+    "effectAll": "₹0: every shortage or overage needs Owner or Admin to resolve.",
+    "roundingLabel": "Rounding allowance",
+    "blindCountLabel": "Count cash blind at close",
+    "blindCountHelp": "The collections are counted and locked before the amount the shift should have taken is shown.",
+    "roundingEffect": "A shift up to {{amount}} short or over closes balanced; the difference is kept as rounding.",
+    "roundingInvalid": "Enter an amount from ₹0 to {{max}}.",
+    "shiftAlertLabel": "Alert when shift cash is short or excess by more than",
+    "shiftAlertEffect": "A shift closed more than {{amount}} short or excess notifies the owner, admin and manager.",
+    "shiftAlertInvalid": "Enter an amount from ₹0 to {{max}}.",
+    "graceTitle": "Opening a shift early",
+    "graceExplanation": "How long before a shift window starts a shift may already be opened for it, so it is not filed under the window that is ending.",
+    "graceLabel": "Early start grace",
+    "graceEffect_one": "Up to {{count}} minute before a window starts, the open-shift form offers it.",
+    "graceEffect_other": "Up to {{count}} minutes before a window starts, the open-shift form offers it.",
+    "graceInvalid": "Enter whole minutes from 0 to {{max}}.",
+    "minutesUnit": "min",
+    "testLitresTitle": "Daily nozzle test",
+    "testLitresExplanation": "Fuel dispensed into the test measure and poured back into the tank is not a sale. At close the operator enters it per nozzle, so it is not charged and stays in stock.",
+    "testVolumeLabel": "Test measure",
+    "testVolumeEffect": "The close form offers {{litres}} L as the test litres of a nozzle.",
+    "maxTestLitresLabel": "Test litres needing a note",
+    "maxTestLitresEffect": "More than {{litres}} L returned on one nozzle in a shift needs a note and is logged.",
+    "testLitresInvalid": "Enter litres from 0 to {{max}}."
   },
   "gst": {
     "saved": "GST details saved",
@@ -95,13 +136,14 @@
     "staleTitle": "Fuel prices not updated today",
     "lastUpdatedOn": "Last updated on",
     "staleHint": ". Enter new prices below, or confirm they are unchanged.",
+    "staleAskOwner": ". Ask the owner or an admin to set today's prices.",
     "confirming": "Confirming…",
     "samePrices": "Same prices",
     "currentPrice": "Current price",
     "noCurrentPrice": "No price set yet",
     "stillNeededPrice": "A new price for at least one fuel",
     "save": "Save prices",
-    "openShiftsTitle": "Open shifts found",
+    "openShiftsTitle": "Open shifts priced at both prices",
     "dismissWarning": "Dismiss warning",
     "deviation": {
       "title": "Large price change",
@@ -120,6 +162,14 @@
       "up": "Up {{amount}} ({{percent}}) from {{current}}",
       "down": "Down {{amount}} ({{percent}}) from {{current}}",
       "same": "Same as the current {{current}}"
+    },
+    "openShiftsSplit_one": "{{count}} nozzle on an open shift charges litres after the reading you entered at the new price.",
+    "openShiftsSplit_other": "{{count}} nozzles on open shifts charge litres after the readings you entered at the new price.",
+    "openNozzles": {
+      "heading": "Meter readings at the price change",
+      "hint": "These nozzles are on open shifts. Check each reading now: litres up to it keep the old price, litres after it are charged at the new price.",
+      "nozzle": "{{fuel}} nozzle #{{number}} {{du}}",
+      "stillNeeded": "A meter reading for every open nozzle"
     }
   },
   "tanks": {
@@ -157,7 +207,10 @@
     "mappedNozzles_one": "{{count}} nozzle mapped",
     "mappedNozzles_other": "{{count}} nozzles mapped",
     "lastDip": "Last dip {{date}}",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "lossAlertLabel": "Loss alert limit",
+    "lossAlertHelp": "Alert when the fuel lost over 7 days is more than this share of litres sold.",
+    "lossAlertRange": "Enter a limit between 0.01% and 100%."
   },
   "nozzles": {
     "intro": "Each Dispensary Unit (DU) is a physical MPD machine. Add one or more nozzles to each DU — each nozzle carries exactly one fuel type with its own meter counter. CNG nozzles cannot share a DU with other fuel types.",
@@ -266,7 +319,20 @@
       "reasonPlaceholder": "e.g. Meter replaced after malfunction",
       "reasonHint": "This note is stored with the adjustment log for audit history.",
       "resetSubmit": "Reset to zero",
-      "saveSubmit": "Save reading"
+      "saveSubmit": "Save reading",
+      "unbilledNeedsApproval": "Forward by {{litres}} ≈ {{value}} unbilled at the current price. This needs Owner or Admin approval before the reading changes.",
+      "unbilledDrawn": "Forward by {{litres}} ≈ {{value}} at the current price. These unbilled litres will be taken from tank stock as a loss.",
+      "sentForApproval": "Adjustment sent to an Owner or Admin for approval",
+      "backwardOwnerOnly": "Only an Owner or Admin can move a reading back. You can ask for a higher reading.",
+      "requestSubmit": "Ask for approval",
+      "history": "Recent adjustments",
+      "historyChange": "{{from}} → {{to}}",
+      "historyUnbilled": "{{litres}} L unbilled ({{value}})",
+      "managerTitle": "Meter adjustments",
+      "managerIntro": "If a meter shows more than its last saved reading, fuel left the nozzle outside a shift. Ask for an adjustment here; an Owner or Admin approves it.",
+      "chooseNozzle": "Nozzle",
+      "chooseNozzlePlaceholder": "Choose a nozzle",
+      "nozzleOption": "{{du}} · Nozzle #{{number}} · {{fuel}}"
     },
     "createDu": {
       "created": "DU created successfully",
@@ -525,7 +591,8 @@
       "gst": "GST details",
       "credit": "Credit clients",
       "tankers": "Tankers",
-      "settings": "Pump settings"
+      "settings": "Pump settings",
+      "import": "Import data"
     },
     "credit": {
       "body": "Customers who buy fuel on credit are added on the Credit page. Skip this step if you do not sell on credit.",
@@ -548,5 +615,175 @@
   },
   "saveBar": {
     "unsaved": "Unsaved changes"
+  },
+  "import": {
+    "typeLabel": "What to import",
+    "types": {
+      "staff": "Staff",
+      "credit-clients": "Credit clients",
+      "products": "Counter products",
+      "tank-stock": "Opening tank stock"
+    },
+    "typeHelp": {
+      "staff": "Each new staff member gets a temporary password and must change it at first sign-in.",
+      "credit-clients": "A sub-account names its main client. An opening balance is what the client owed on go-live day.",
+      "products": "Opening stock is recorded at the cost you enter, dated today.",
+      "tank-stock": "Litres in each tank today and what they cost per litre. Add the tanks first."
+    },
+    "stepDownload": "1. Download the template",
+    "stepUpload": "2. Fill it in and upload it",
+    "stepCheck": "3. Check and import",
+    "downloadTemplate": "Download template",
+    "downloadFailed": "The template could not be created. Try again.",
+    "chooseFile": "Choose Excel file",
+    "fileHint": "Excel .xlsx, up to 2 MB and {{maxRows}} rows. Keep the column headings as they are.",
+    "reading": "Checking the file…",
+    "problems": {
+      "tooBig": "The file is larger than 2 MB. Split it into smaller files.",
+      "notXlsx": "Choose an Excel file saved as .xlsx.",
+      "unreadable": "This file could not be read. Save it again as an Excel workbook (.xlsx) and retry.",
+      "noRows": "The file has no rows to import below the headings.",
+      "missingColumns": "The file is missing these columns: {{columns}}. Download the template to see the headings.",
+      "tooManyRows": "A file can hold at most {{maxRows}} rows. Split it into smaller files."
+    },
+    "counts": {
+      "create": "To add: {{count}}",
+      "skip": "Already here: {{count}}",
+      "error": "With problems: {{count}}"
+    },
+    "outcomes": {
+      "CREATE": "Will be added",
+      "SKIP": "Already here",
+      "ERROR": "Fix this row"
+    },
+    "doneOutcomes": {
+      "CREATE": "Added",
+      "SKIP": "Skipped",
+      "ERROR": "Not imported"
+    },
+    "table": {
+      "caption": "Rows in the file",
+      "row": "Row",
+      "status": "Status",
+      "details": "Details"
+    },
+    "wholeRow": "Row",
+    "fixAndRetry": "Fix the rows marked below in Excel, then upload the file again. Nothing is imported until every row is right.",
+    "nothingToAdd": "Everything in this file is already here.",
+    "confirm_one": "Import {{count}} row",
+    "confirm_other": "Import {{count}} rows",
+    "importing": "Importing…",
+    "chooseAnother": "Choose another file",
+    "done": {
+      "title": "Import complete",
+      "summary": "{{created}} added, {{skipped}} skipped because they were already here.",
+      "another": "Import another file"
+    },
+    "credentials": {
+      "title": "Sign-in details for new staff",
+      "body": "Each person signs in with their phone number and this temporary password, and must choose a new password at first sign-in. The passwords are shown only now: download the sheet and give each person only their own row.",
+      "download": "Download sign-in sheet",
+      "downloaded": "Sheet downloaded. Keep it private and delete it once everyone has signed in.",
+      "sheet": "Sign-in details",
+      "warning": "Temporary passwords: give each person only their own row, then delete this file.",
+      "name": "Name",
+      "phone": "Phone",
+      "employeeId": "Employee ID",
+      "password": "Temporary password",
+      "downloadFailed": "The sign-in sheet could not be created. Try again."
+    },
+    "template": {
+      "dataSheet": "Data",
+      "instructionsSheet": "Instructions",
+      "intro1": "Fill in one row per record on the Data sheet, under the headings.",
+      "intro2": "Keep the headings as they are; extra columns are ignored. The example row is ignored if left unchanged.",
+      "intro3": "Write dates as YYYY-MM-DD and amounts as plain numbers without ₹.",
+      "column": "Column",
+      "required": "Required",
+      "help": "What to enter",
+      "allowed": "Allowed values"
+    },
+    "columns": {
+      "full_name": "Full name",
+      "phone": "Phone",
+      "role": "Role",
+      "gender": "Gender",
+      "employee_id": "Employee ID",
+      "date_of_joining": "Date of joining",
+      "night_shift_consent": "Night shift consent",
+      "address": "Address",
+      "language": "Language",
+      "daily_rate": "Daily rate",
+      "day_hourly_rate": "Day hourly rate",
+      "night_hourly_rate": "Night hourly rate",
+      "name": "Name",
+      "parent_name": "Parent client",
+      "credit_limit": "Credit limit",
+      "opening_balance": "Opening balance",
+      "opening_balance_date": "Opening balance date",
+      "gstin": "GSTIN",
+      "billing_address": "Billing address",
+      "notes": "Notes",
+      "unit": "Unit",
+      "package_size": "Pack size",
+      "brand": "Brand",
+      "variant": "Variant",
+      "gst_rate": "GST rate",
+      "hsn_code": "HSN code",
+      "selling_price": "Selling price",
+      "low_stock_threshold": "Low stock alert",
+      "opening_stock": "Opening stock",
+      "opening_cost": "Opening cost per unit",
+      "tank": "Tank",
+      "litres": "Litres",
+      "cost_per_litre": "Cost per litre"
+    },
+    "columnHelp": {
+      "full_name": "Name as it should appear on shifts and payslips.",
+      "phone": "10-digit mobile number. Staff sign in with it, so it must be unique.",
+      "role": "One of the allowed values.",
+      "gender": "One of the allowed values.",
+      "employee_id": "Leave blank to number them automatically.",
+      "date_of_joining": "YYYY-MM-DD. Blank means today.",
+      "night_shift_consent": "Only for women operators: yes if she agrees to night shifts.",
+      "address": "Optional, up to 200 characters.",
+      "language": "Language of their screens: en, hi or mr. Blank means English.",
+      "daily_rate": "Rupees per day, for managers, admins and accountants. Leave blank for operators.",
+      "day_hourly_rate": "Rupees per hour on day shifts, for operators only.",
+      "night_hourly_rate": "Rupees per hour on night shifts, for operators only.",
+      "name": "Name of the client or product.",
+      "parent_name": "For a sub-account, the name of its main client (in this file or already added). Blank for a main client.",
+      "credit_limit": "Rupees, or the word unlimited; main clients only. 0 means no credit. Blank takes the pump's limit for new clients, and must be filled when that limit is ₹0.",
+      "opening_balance": "Rupees the client already owed on go-live day. Blank or 0 for none.",
+      "opening_balance_date": "YYYY-MM-DD the opening balance is dated. Blank means today.",
+      "gstin": "15 characters, like 27ABCDE1234F1Z5. Blank for unregistered customers.",
+      "billing_address": "Printed on credit invoices.",
+      "notes": "Anything worth remembering about the client.",
+      "unit": "How the pack is measured.",
+      "package_size": "Quantity in one pack, e.g. 1 for a 1 litre bottle.",
+      "brand": "Optional.",
+      "variant": "Optional, e.g. 20W-40.",
+      "gst_rate": "Percent, 0 to 100. Blank means 18.",
+      "hsn_code": "4 to 8 digits, printed on tax invoices.",
+      "selling_price": "Rupees per pack. Without it the product cannot be sold yet.",
+      "low_stock_threshold": "Warn when stock falls to this many packs.",
+      "opening_stock": "Whole packs in stock today.",
+      "opening_cost": "Rupees you paid per pack; needed when there is opening stock.",
+      "tank": "Tank name exactly as set up in Tanks & mapping.",
+      "litres": "Litres in the tank today; not more than its capacity.",
+      "cost_per_litre": "Rupees per litre you paid for this fuel."
+    }
+  },
+  "demo": {
+    "title": "Try PPMS with a demo pump",
+    "body": "Creates a separate Demo Pump with two weeks of sample shifts, sales, credit, deliveries and expenses. It is marked Demo everywhere, is left out of your totals and sends no alerts.",
+    "create": "Create demo pump",
+    "creating": "Creating the demo pump. This takes a few seconds…",
+    "created": "Demo pump created. Pick it from the pump list to explore.",
+    "existing": "Your demo pump: {{name}}",
+    "delete": "Delete demo pump",
+    "deletePrompt": "Delete the demo pump and all its sample data?",
+    "deleted": "Demo pump deleted.",
+    "banner": "This is a demo pump filled with sample data. Nothing here affects your real pumps."
   }
 }

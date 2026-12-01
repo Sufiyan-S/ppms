@@ -12,8 +12,12 @@ import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
+import com.ppms.credit.CreditAdjustmentRepository;
 import com.ppms.credit.CreditClient;
 import com.ppms.credit.CreditClientAccessService;
+import com.ppms.credit.CreditClientRepository;
+import com.ppms.credit.CreditDebitType;
+import com.ppms.credit.CreditDisputeRepository;
 import com.ppms.pump.PumpLocation;
 import com.ppms.pump.PumpLocationRepository;
 import com.ppms.shift.ShiftCreditEntry;
@@ -52,12 +56,20 @@ public class CreditInvoiceService {
     private final PumpLocationRepository pumpLocationRepository;
     private final AncillaryProductRepository productRepository;
     private final AuditService auditService;
+    private final CreditClientRepository clientRepository;
+    private final GstCreditNoteRepository creditNoteRepository;
     private final BusinessClock businessClock;
+    private final CreditAdjustmentRepository adjustmentRepository;
+    private final CreditDisputeRepository disputeRepository;
 
-    /** Issues an invoice for every unbilled credit sale of the client in the period; refuses an empty one. */
+    /**
+     * Issues an invoice for every unbilled credit sale of the client in the period; refuses an empty one. With
+     * coverSubAccounts (the pump's default when null) a parent's invoice also bills its sub-accounts' sales.
+     */
     @Transactional
-    public CreditInvoice issue(Long pumpId, Long clientId, LocalDate periodFrom, LocalDate periodTo, User issuedBy) {
-        return issueIfAnythingToBill(pumpId, clientId, periodFrom, periodTo, issuedBy)
+    public CreditInvoice issue(Long pumpId, Long clientId, LocalDate periodFrom, LocalDate periodTo,
+                               Boolean coverSubAccounts, User issuedBy) {
+        return issueIfAnythingToBill(pumpId, clientId, periodFrom, periodTo, coverSubAccounts, issuedBy)
                 .orElseThrow(() -> new BusinessException(ErrorCodes.INVOICE_NOTHING_TO_BILL,
                         Map.of("periodFrom", periodFrom.toString(), "periodTo", periodTo.toString()),
                         "Nothing to invoice: this client has no uninvoiced credit sales between "
@@ -67,8 +79,8 @@ public class CreditInvoiceService {
     /** Own transaction, so one client failing during a pump-wide run cannot undo the invoices of the others. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<CreditInvoice> issueInNewTransaction(Long pumpId, Long clientId, LocalDate periodFrom,
-                                                         LocalDate periodTo, User issuedBy) {
-        return issueIfAnythingToBill(pumpId, clientId, periodFrom, periodTo, issuedBy);
+                                                         LocalDate periodTo, boolean coverSubAccounts, User issuedBy) {
+        return issueIfAnythingToBill(pumpId, clientId, periodFrom, periodTo, coverSubAccounts, issuedBy);
     }
 
     @Transactional
@@ -79,6 +91,11 @@ public class CreditInvoiceService {
             throw new BusinessException(ErrorCodes.INVOICE_ALREADY_CANCELLED,
                     Map.of("invoiceNumber", invoice.getInvoiceNumber()),
                     "Invoice " + invoice.getInvoiceNumber() + " is already cancelled.");
+        }
+        if (creditNoteRepository.existsByInvoiceId(invoice.getId())) {
+            throw new BusinessException(ErrorCodes.INVOICE_HAS_CREDIT_NOTES,
+                    Map.of("invoiceNumber", invoice.getInvoiceNumber()),
+                    "Invoice " + invoice.getInvoiceNumber() + " has GST credit notes against it, so it cannot be cancelled.");
         }
         invoice.setStatus(CreditInvoiceStatus.CANCELLED);
         invoice.setCancelReason(reason.trim());
@@ -118,8 +135,9 @@ public class CreditInvoiceService {
     }
 
     /**
-     * The clients and total a pump-wide run would invoice for the period: the same uninvoiced sales and the same
-     * line totals as {@link #issueInNewTransaction}, read for the whole pump at once and without writing anything.
+     * The invoices and total a pump-wide run would issue for the period: the same uninvoiced sales and the same
+     * line totals as {@link #issueInNewTransaction}, read for the whole pump at once and without writing anything. With
+     * group invoices on, a sub-account's sales go on its parent's invoice, so the two count as one.
      */
     @Transactional(readOnly = true)
     public InvoiceRunPreview previewForAllClients(Long pumpId, LocalDate periodFrom, LocalDate periodTo) {
@@ -136,17 +154,24 @@ public class CreditInvoiceService {
                 .collect(Collectors.groupingBy(AncillarySale::getClientId));
         Map<Long, AncillaryProduct> productsById = productsOf(ancillarySales);
 
+        SaleCredits credits = creditsOf(fuelByClient.values().stream().flatMap(List::stream).toList(), ancillarySales);
+
         Set<Long> clientIds = new HashSet<>(fuelByClient.keySet());
         clientIds.addAll(ancillaryByClient.keySet());
+        Map<Long, Long> invoicedAccountByClientId = clientRepository.findAllById(clientIds).stream()
+                .collect(Collectors.toMap(CreditClient::getId, client -> pump.isGroupInvoiceByDefault()
+                        && client.getParentClientId() != null ? client.getParentClientId() : client.getId()));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        Set<Long> invoicedAccountIds = new HashSet<>();
         for (Long clientId : clientIds) {
-            List<CreditInvoiceLine> lines = new ArrayList<>(
-                    CreditInvoiceLineBuilder.fuelLines(fuelByClient.getOrDefault(clientId, List.of())));
-            lines.addAll(CreditInvoiceLineBuilder.ancillaryLines(
-                    ancillaryByClient.getOrDefault(clientId, List.of()), productsById, true));
-            total = total.add(withTotals(CreditInvoice.builder(), lines).build().getGrandTotal());
+            List<CreditInvoiceLine> lines = billableLines(fuelByClient.getOrDefault(clientId, List.of()),
+                    ancillaryByClient.getOrDefault(clientId, List.of()), productsById, true, credits);
+            if (!lines.isEmpty()) {
+                invoicedAccountIds.add(invoicedAccountByClientId.getOrDefault(clientId, clientId));
+                total = total.add(withTotals(CreditInvoice.builder(), lines).build().getGrandTotal());
+            }
         }
-        return new InvoiceRunPreview(clientIds.size(), total, hasGstDetails(pump));
+        return new InvoiceRunPreview(invoicedAccountIds.size(), total, hasGstDetails(pump));
     }
 
     public InvoicePeriod defaultPeriod(Long pumpId, Long clientId) {
@@ -181,32 +206,48 @@ public class CreditInvoiceService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public Map<Long, String> invoiceNumbersByIds(List<Long> invoiceIds) {
+        return invoiceRepository.findAllById(invoiceIds).stream()
+                .collect(Collectors.toMap(CreditInvoice::getId, CreditInvoice::getInvoiceNumber));
+    }
+
     private Optional<CreditInvoice> issueIfAnythingToBill(Long pumpId, Long clientId, LocalDate periodFrom,
-                                                          LocalDate periodTo, User issuedBy) {
+                                                          LocalDate periodTo, Boolean coverSubAccounts, User issuedBy) {
         CreditClient client = clientAccessService.requireClientForPump(pumpId, clientId);
         PumpLocation pump = requirePumpWithGstDetails(pumpId);
         validatePeriod(periodFrom, periodTo);
+        List<CreditClient> accounts = new ArrayList<>(List.of(client));
+        boolean coverGroup = coverSubAccounts != null ? coverSubAccounts : pump.isGroupInvoiceByDefault();
+        if (coverGroup && client.getParentClientId() == null) {
+            accounts.addAll(clientRepository.findByParentClientId(client.getId()));
+        }
+        boolean groupInvoice = accounts.size() > 1;
 
         LocalDate issuedOn = businessClock.today();
         String financialYear = InvoiceNumbering.financialYearOf(issuedOn);
         // Locked before reading the sales: a concurrent issue for this pump waits here and then sees our lines.
         InvoiceSequence sequence = lockSequence(pumpId, financialYear);
 
-        List<ShiftCreditEntry> fuelEntries = lineRepository.findUninvoicedFuelEntries(clientId, periodFrom, periodTo);
-        List<AncillarySale> ancillarySales = lineRepository.findUninvoicedAncillarySales(
-                pumpId, clientId, TransactionPaymentMode.CREDIT, periodFrom, periodTo);
-        if (fuelEntries.isEmpty() && ancillarySales.isEmpty()) {
+        String sellerStateCode = GstFields.stateCodeOf(pump.getGstin());
+        String buyerStateCode = client.getGstin() != null ? GstFields.stateCodeOf(client.getGstin()) : sellerStateCode;
+        List<CreditInvoiceLine> lines = new ArrayList<>();
+        for (CreditClient account : accounts) {
+            List<ShiftCreditEntry> fuelEntries = lineRepository.findUninvoicedFuelEntries(account.getId(), periodFrom, periodTo);
+            List<AncillarySale> ancillarySales = lineRepository.findUninvoicedAncillarySales(
+                    pumpId, account.getId(), TransactionPaymentMode.CREDIT, periodFrom, periodTo);
+            List<CreditInvoiceLine> accountLines = billableLines(fuelEntries, ancillarySales, productsOf(ancillarySales),
+                    sellerStateCode.equals(buyerStateCode), creditsOf(fuelEntries, ancillarySales));
+            if (groupInvoice) {
+                accountLines.forEach(line -> line.setAccountName(account.getName()));
+            }
+            lines.addAll(accountLines);
+        }
+        if (lines.isEmpty()) {
             return Optional.empty();
         }
 
         String invoiceNumber = InvoiceNumbering.invoiceNumber(pump.getInvoicePrefix(), financialYear, sequence.getNextNumber());
-        String sellerStateCode = GstFields.stateCodeOf(pump.getGstin());
-        String buyerStateCode = client.getGstin() != null ? GstFields.stateCodeOf(client.getGstin()) : sellerStateCode;
-
-        List<CreditInvoiceLine> lines = new ArrayList<>(
-                CreditInvoiceLineBuilder.fuelLines(fuelEntries));
-        lines.addAll(CreditInvoiceLineBuilder.ancillaryLines(ancillarySales, productsOf(ancillarySales),
-                sellerStateCode.equals(buyerStateCode)));
 
         CreditInvoice invoice = invoiceRepository.save(withTotals(CreditInvoice.builder()
                 .pumpId(pumpId)
@@ -228,6 +269,7 @@ public class CreditInvoiceService {
                 .buyerGstin(client.getGstin())
                 .buyerStateCode(buyerStateCode)
                 .placeOfSupplyStateCode(buyerStateCode)
+                .coversSubAccounts(groupInvoice)
                 .createdBy(issuedBy.getId()), lines)
                 .build());
         lines.forEach(line -> line.setInvoiceId(invoice.getId()));
@@ -235,11 +277,53 @@ public class CreditInvoiceService {
         sequence.setNextNumber(sequence.getNextNumber() + 1);
 
         auditService.log(pumpId, AuditAction.CREDIT_INVOICE_ISSUED, "CreditInvoice", invoice.getId().toString(),
-                "Invoice " + invoiceNumber + " issued for clientId=" + clientId + " (" + periodFrom + " to " + periodTo
+                "Invoice " + invoiceNumber + " issued for clientId=" + clientId
+                        + (groupInvoice ? " and its " + (accounts.size() - 1) + " sub-account(s)" : "") + " (" + periodFrom + " to " + periodTo
                         + "), total ₹" + invoice.getGrandTotal(), issuedBy);
         log.info("Credit invoice issued: pump={}, client={}, invoice={}, number={}, lines={}",
                 pumpId, clientId, invoice.getId(), invoiceNumber, lines.size());
         return Optional.of(invoice);
+    }
+
+    /** Credit notes already taken off each sale, and the sales whose dispute is still open. */
+    private record SaleCredits(Map<Long, CreditInvoiceLineBuilder.Credited> fuel,
+                               Map<Long, CreditInvoiceLineBuilder.Credited> counter,
+                               Set<Long> disputedFuel, Set<Long> disputedCounter) {}
+
+    private SaleCredits creditsOf(List<ShiftCreditEntry> fuelEntries, List<AncillarySale> counterSales) {
+        List<Long> fuelIds = fuelEntries.stream().map(ShiftCreditEntry::getId).toList();
+        List<Long> counterIds = counterSales.stream().map(AncillarySale::getId).toList();
+        return new SaleCredits(creditedOn(CreditDebitType.SALE, fuelIds), creditedOn(CreditDebitType.COUNTER_SALE, counterIds),
+                openlyDisputed(CreditDebitType.SALE, fuelIds), openlyDisputed(CreditDebitType.COUNTER_SALE, counterIds));
+    }
+
+    private Map<Long, CreditInvoiceLineBuilder.Credited> creditedOn(CreditDebitType type, List<Long> debitIds) {
+        if (debitIds.isEmpty()) {
+            return Map.of();
+        }
+        return adjustmentRepository.creditedOnDebits(type, debitIds).stream()
+                .collect(Collectors.toMap(row -> (Long) row[0],
+                        row -> new CreditInvoiceLineBuilder.Credited((BigDecimal) row[1], (BigDecimal) row[2])));
+    }
+
+    private Set<Long> openlyDisputed(CreditDebitType type, List<Long> debitIds) {
+        return debitIds.isEmpty() ? Set.of() : new HashSet<>(disputeRepository.findOpenDisputedDebitIds(type, debitIds));
+    }
+
+    /**
+     * Each sale is billed at what is left after earlier credit notes, so the invoice adds up to what the client owes
+     * for its sales. A sale under an open dispute is left out until the dispute is resolved and billed by a later run.
+     */
+    private static List<CreditInvoiceLine> billableLines(List<ShiftCreditEntry> fuelEntries, List<AncillarySale> counterSales,
+                                                         Map<Long, AncillaryProduct> productsById, boolean sameState,
+                                                         SaleCredits credits) {
+        List<CreditInvoiceLine> lines = new ArrayList<>(CreditInvoiceLineBuilder.fuelLines(fuelEntries.stream()
+                .filter(entry -> !credits.disputedFuel().contains(entry.getId()))
+                .toList(), credits.fuel()));
+        lines.addAll(CreditInvoiceLineBuilder.ancillaryLines(counterSales.stream()
+                .filter(sale -> !credits.disputedCounter().contains(sale.getId()))
+                .toList(), productsById, sameState, credits.counter()));
+        return lines;
     }
 
     private InvoiceSequence lockSequence(Long pumpId, String financialYear) {

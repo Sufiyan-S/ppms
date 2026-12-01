@@ -3,6 +3,7 @@ package com.ppms.common.dto;
 import org.springframework.data.domain.Page;
 
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Standard paginated response envelope used across all list endpoints.
@@ -40,6 +41,12 @@ public record PagedResponse<T>(
                 springPage.hasNext(),
                 springPage.hasPrevious()
         );
+    }
+
+    /** The same page with each item replaced by what {@code mapper} returns for it. */
+    public <R> PagedResponse<R> map(Function<T, R> mapper) {
+        return new PagedResponse<>(content.stream().map(mapper).toList(), page, pageSize, totalElements, totalPages,
+                hasNext, hasPrevious);
     }
 
     /**

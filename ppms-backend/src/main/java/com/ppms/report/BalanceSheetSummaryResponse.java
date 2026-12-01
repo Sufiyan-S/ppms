@@ -9,7 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class BalanceSheetSummaryResponse {
     private Long     id;
     private String   reportType;      // "SHIFT" or "DAY"
@@ -32,4 +32,8 @@ public class BalanceSheetSummaryResponse {
     private BigDecimal totalExpectedRevenue;
     private BigDecimal totalGrossProfit;
     private BigDecimal cashDiscrepancy;
+
+    public BalanceSheetSummaryResponse withoutCost() {
+        return toBuilder().totalGrossProfit(null).build();
+    }
 }

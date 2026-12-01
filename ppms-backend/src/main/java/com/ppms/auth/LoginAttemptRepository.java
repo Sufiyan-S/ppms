@@ -32,6 +32,10 @@ public interface LoginAttemptRepository extends JpaRepository<LoginAttempt, Long
     long countRecentFailuresByIp(String ipAddress, OffsetDateTime since);
 
     @Modifying
+    @Query("UPDATE LoginAttempt a SET a.success = true WHERE a.id = :id")
+    void markSucceeded(Long id);
+
+    @Modifying
     @Query("DELETE FROM LoginAttempt a WHERE a.phoneNumber = :phoneNumber AND a.success = false")
     int deleteFailuresByPhoneNumber(String phoneNumber);
 }

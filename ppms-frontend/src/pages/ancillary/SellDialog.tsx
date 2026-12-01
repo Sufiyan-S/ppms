@@ -23,6 +23,11 @@ import { PAYMENT_MODES, fmtCurrency, parseSellingPrice, paymentModeBadge } from 
 import { ReviewList, ReviewRow } from './ReviewRow'
 import { codeLabel } from '../../constants/labels'
 import { priceHistoryKey, useSetSellingPrice } from './useSetSellingPrice'
+import { attemptFor } from '../../utils/idempotencyKey'
+import type { SubmitAttempt } from '../../utils/idempotencyKey'
+import { VehicleDriverFields } from '../credit/vehicles/VehicleDriverFields'
+import { EMPTY_VEHICLE_ENTRY, vehicleRequestFields } from '../credit/vehicles/vehicleEntry'
+import type { VehicleEntryValue } from '../credit/vehicles/vehicleEntry'
 
 /**
  * Computes the projected total profit for a sale by walking through active FIFO lots
@@ -46,6 +51,7 @@ function computeFifoProjectedProfit(
   let totalCost = 0
   for (const lot of lots) {
     if (remaining <= 0) break
+    if (lot.costPricePerUnit == null) return null
     const consumed = Math.min(remaining, lot.remainingQuantity)
     totalCost += consumed * lot.costPricePerUnit
     remaining -= consumed
@@ -71,7 +77,7 @@ function FirstPriceBox({ pumpId, productId, onSaved }: { pumpId: number; product
     const price = parseSellingPrice(priceText)
     if (price == null) { setFieldError(t('setPrice.invalid')); return }
     setFieldError(null)
-    mutation.mutate(price)
+    mutation.mutate({ pricePerUnit: price })
   }
 
   return (
@@ -108,12 +114,12 @@ export function SellDialog({
   onClose: () => void
   onSuccess: () => void
 }) {
-  const { t } = useTranslation(['ancillary', 'common'])
+  const { t } = useTranslation(['ancillary', 'common', 'shifts', 'credit'])
   const { addToast } = useToastStore()
   const queryClient = useQueryClient()
   const { user } = useAuthStore()
   const stillNeededId = useId()
-  const canSeeCost = user?.role !== 'OPERATOR'
+  const canSeeCost = canPerformAction('cost:view', user?.role)
   const canOverridePrice = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   const canSetPrice = canPerformAction('product:manage', user?.role)
   const [step, setStep] = useState<'form' | 'review'>('form')
@@ -125,6 +131,8 @@ export function SellDialog({
   })
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
+  const [submitAttempt, setSubmitAttempt] = useState<SubmitAttempt | null>(null)
+  const [vehicle, setVehicle] = useState<VehicleEntryValue>(EMPTY_VEHICLE_ENTRY)
 
   // Sales must use the configured price; only Owner/Admin may change it for a single sale.
   // The server stamps prices with its own clock, so the newest row is current whatever the browser clock says.
@@ -147,9 +155,18 @@ export function SellDialog({
     enabled: form.paymentMode === 'CREDIT',
   })
 
+  // The client search at the shift reads the same list, so a held client shows the same everywhere credit is given.
+  const { data: standings = [] } = useQuery({
+    queryKey: ['creditStanding', pumpId],
+    queryFn: () => pumpApi.getCreditStanding(pumpId),
+    enabled: form.paymentMode === 'CREDIT',
+  })
+  const heldClientIds = new Set(standings.filter(s => s.creditStatus === 'ON_HOLD').map(s => s.clientId))
+
   const saleMutation = useMutation({
-    mutationFn: (data: RecordAncillarySaleRequest) => ancillaryApi.recordSale(pumpId, data),
-    onSuccess: (_, data) => {
+    mutationFn: ({ data, idempotencyKey }: { data: RecordAncillarySaleRequest; idempotencyKey: string }) =>
+      ancillaryApi.recordSale(pumpId, data, idempotencyKey),
+    onSuccess: (_, { data }) => {
       queryClient.invalidateQueries({ queryKey: ['ancillaryProducts', pumpId] })
       queryClient.invalidateQueries({ queryKey: ['ancillarySales', pumpId] })
       if (data.paymentMode === 'CREDIT') {
@@ -181,6 +198,13 @@ export function SellDialog({
     setStep('review')
   }
 
+  const recordSale = () => {
+    const data = form.paymentMode === 'CREDIT' ? { ...form, ...vehicleRequestFields(vehicle) } : form
+    const attempt = attemptFor(submitAttempt, data)
+    setSubmitAttempt(attempt)
+    saleMutation.mutate({ data, idempotencyKey: attempt.key })
+  }
+
   const buyPrice   = canSeeCost ? product.fifoCostPricePerUnit : null
   const sellPrice  = form.sellingPricePerUnit > 0 ? form.sellingPricePerUnit : null
   const hasQuantity = form.quantityUnits > 0
@@ -204,6 +228,7 @@ export function SellDialog({
   )
 
   const selectedClient = creditClients.find(c => c.id === form.clientId)
+  const selectedClientHeld = form.paymentMode === 'CREDIT' && form.clientId != null && heldClientIds.has(form.clientId)
   const noPrice = !priceLoading && configuredPrice == null
 
   const figures: LiveFigure[] = [
@@ -235,6 +260,7 @@ export function SellDialog({
     ...(hasQuantity ? [] : [t('sell.needQuantity')]),
     ...(exceedsStock ? [t('sell.needQuantityWithinStock', { count: product.currentStockUnits })] : []),
     ...(form.paymentMode === 'CREDIT' && !form.clientId ? [t('sell.needClient')] : []),
+    ...(selectedClientHeld ? [t('shifts:clientSearch.blocked.onHold')] : []),
   ]
 
   const applyNewPrice = (price: number) => {
@@ -278,7 +304,7 @@ export function SellDialog({
             type="button"
             isLoading={saleMutation.isPending}
             loadingLabel={t('actions.recording')}
-            onClick={() => saleMutation.mutate(form)}
+            onClick={recordSale}
             className="ui-btn-primary"
           >
             {t('sell.confirm')}
@@ -329,12 +355,15 @@ export function SellDialog({
                 <span className="ui-label">{t('fields.paymentMode')}</span>
                 <SearchableSelect label={t('fields.paymentMode')}
                   value={form.paymentMode}
-                  onChange={v => setForm(f => ({
+                  onChange={v => {
+                    setVehicle(EMPTY_VEHICLE_ENTRY)
+                    setForm(f => ({
                     ...f,
                     paymentMode: v as AncillaryPaymentMode,
                     clientId: v !== 'CREDIT' ? undefined : f.clientId,
                     clientName: v !== 'CREDIT' ? undefined : f.clientName,
-                  }))}
+                  }))
+                  }}
                   options={PAYMENT_MODES.map(m => ({ value: m, label: codeLabel(m) }))}
                 />
               </div>
@@ -347,15 +376,24 @@ export function SellDialog({
                     onChange={v => {
                       const client = creditClients.find(c => c.id === parseInt(v))
                       setForm(f => ({ ...f, clientId: client?.id, clientName: client?.name }))
+                      setVehicle(EMPTY_VEHICLE_ENTRY)
                     }}
                     placeholder={t('fields.searchClient')}
                     options={creditClients.map(c => ({
                       value: c.id.toString(),
-                      label: c.name + (c.phone ? ` · ${c.phone}` : ''),
+                      label: c.name + (c.phone ? ` · ${c.phone}` : '') + (heldClientIds.has(c.id) ? ` · ${codeLabel('ON_HOLD')}` : ''),
                     }))}
                   />
                   {fieldErrors.client && <p role="alert" className="ui-error-text">{fieldErrors.client}</p>}
+                  {selectedClientHeld && <p role="alert" className="ui-error-text">{t('shifts:clientSearch.blocked.onHold')}</p>}
                 </div>
+              )}
+
+              {form.paymentMode === 'CREDIT' && form.clientId != null && (
+                <FormGridFullRow>
+                  <VehicleDriverFields pumpId={pumpId} clientId={form.clientId} value={vehicle} onChange={setVehicle}
+                    fuelType={null} amount={totalAmount ?? 0} litres={null} />
+                </FormGridFullRow>
               )}
 
               <FormField label={<>{t('fields.billNo')} <span className="font-normal text-ink-3">{t('common:fields.optionalSuffix')}</span></>}>
@@ -383,6 +421,9 @@ export function SellDialog({
               <ReviewRow label={t('sell.paymentModeRow')} value={<StatusBadge {...paymentModeBadge(form.paymentMode)} />} />
               {form.paymentMode === 'CREDIT' && selectedClient && (
                 <ReviewRow label={t('fields.client')} value={selectedClient.name} />
+              )}
+              {form.paymentMode === 'CREDIT' && vehicle.registration && (
+                <ReviewRow label={t('credit:vehicleEntry.vehicle')} value={vehicle.registration} />
               )}
               {form.billNo && <ReviewRow label={t('fields.billNo')} value={form.billNo} />}
               <ReviewRow label={t('common:fields.total')} value={<MoneyText value={totalAmount} />} isResult />

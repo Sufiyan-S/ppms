@@ -7,10 +7,6 @@ import com.ppms.user.User;
 import com.ppms.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,12 +25,9 @@ public class PasswordResetService {
 
     private static final int TOKEN_EXPIRY_HOURS = 1;
 
-    @Value("${app.frontend-url}")
-    private String frontendUrl;
-
     private final UserRepository userRepository;
     private final PasswordResetTokenRepository tokenRepository;
-    private final JavaMailSender mailSender;
+    private final PasswordResetMailer passwordResetMailer;
     private final PasswordEncoder passwordEncoder;
     private final BusinessClock businessClock;
 
@@ -56,7 +49,8 @@ public class PasswordResetService {
                     .build());
             log.info("Password reset token created for userId={}, tokenId={}", user.getId(), resetToken.getId());
 
-            sendResetEmail(user, rawToken);
+            passwordResetMailer.sendResetEmail(user.getId(), user.getEmail(), user.getFullName(), rawToken,
+                    TOKEN_EXPIRY_HOURS);
         });
     }
 
@@ -96,25 +90,5 @@ public class PasswordResetService {
         tokenRepository.markAllUnusedAsUsed(user.getId(), businessClock.now());
 
         log.info("Password reset completed for userId={}, tokenId={}", user.getId(), resetToken.getId());
-    }
-
-    private void sendResetEmail(User user, UUID token) {
-        try {
-            SimpleMailMessage mail = new SimpleMailMessage();
-            mail.setTo(user.getEmail());
-            mail.setSubject("PPMS — Password Reset Request");
-            mail.setText(
-                    "Hi " + user.getFullName() + ",\n\n" +
-                    "You requested a password reset for your PPMS account.\n\n" +
-                    "Click the link below to reset your password (valid for " + TOKEN_EXPIRY_HOURS + " hour):\n" +
-                    frontendUrl + "/reset-password?token=" + token + "\n\n" +
-                    "If you did not request this, you can safely ignore this email.\n\n" +
-                    "— PPMS Team"
-            );
-            mailSender.send(mail);
-        } catch (MailException e) {
-            // The caller always gets the same generic answer, so a mail failure is only logged.
-            log.error("Failed to send password reset email to userId={}", user.getId(), e);
-        }
     }
 }

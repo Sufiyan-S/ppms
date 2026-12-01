@@ -27,7 +27,7 @@ const QUICK_ACTIONS: { id: string; action?: string; page: string; path: string; 
   { id: 'sellProduct',       action: 'product:record-sale',        page: 'products',      path: '/dashboard/ancillary?action=sell-product',         icon: Package },
   { id: 'generateSheet',                                           page: 'balanceSheets', path: '/dashboard/balance-sheets?action=generate-sheet',  icon: BarChart2 },
   { id: 'generatePayroll',   action: 'payroll:generate',           page: 'payroll',       path: '/dashboard/payroll?action=generate-payroll',       icon: HardHat },
-  { id: 'setFuelPrices',                                           page: 'setup',         path: '/dashboard/setup?action=set-fuel-prices',          icon: Fuel },
+  { id: 'setFuelPrices',     action: 'fuelPrice:set',              page: 'setup',         path: '/dashboard/setup?action=set-fuel-prices',          icon: Fuel },
   { id: 'addStaff',          action: 'setup:manage',               page: 'setup',         path: '/dashboard/setup?action=add-staff',                icon: UserPlus },
 ]
 

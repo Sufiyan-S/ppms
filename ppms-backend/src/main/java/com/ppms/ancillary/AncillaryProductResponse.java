@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class AncillaryProductResponse {
 
     private Long   id;
@@ -55,12 +55,19 @@ public class AncillaryProductResponse {
      */
     private String displayName;
 
+    public AncillaryProductResponse withoutCost() {
+        List<FifoLotSummary> lotsWithoutCost = activeFifoLots == null ? null : activeFifoLots.stream()
+                .map(lot -> lot.toBuilder().costPricePerUnit(null).build())
+                .toList();
+        return toBuilder().fifoCostPricePerUnit(null).activeFifoLots(lotsWithoutCost).build();
+    }
+
     /**
      * Lightweight lot summary for FIFO profit projection.
      * Contains only the fields needed to walk through lots in order and compute COGS.
      */
     @Data
-    @Builder
+    @Builder(toBuilder = true)
     public static class FifoLotSummary {
         /** Units remaining in this lot — how many can still be consumed from it. */
         private Integer remainingQuantity;

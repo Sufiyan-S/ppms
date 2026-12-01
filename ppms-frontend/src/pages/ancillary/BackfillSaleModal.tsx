@@ -16,14 +16,18 @@ import { LoadingButton } from '../../components/LoadingButton'
 import { StatusBadge } from '../../components/StatusBadge'
 import { StillNeeded } from '../../components/StillNeeded'
 import { parseApiError } from '../../utils/apiError'
-import { PAYMENT_MODES, fmtDate, paymentModeBadge } from './ancillaryFormat'
+import { PAYMENT_MODES, fmtDate, parseSellingPrice, paymentModeBadge } from './ancillaryFormat'
+import { MoneyText } from '../../components/AmountText'
 import { ReviewList, ReviewRow } from './ReviewRow'
 import { codeLabel } from '../../constants/labels'
+import { attemptFor } from '../../utils/idempotencyKey'
+import type { SubmitAttempt } from '../../utils/idempotencyKey'
 
 interface FieldErrors {
   product?: string
   saleDate?: string
   quantity?: string
+  price?: string
   client?: string
 }
 
@@ -32,8 +36,8 @@ interface FieldErrors {
  *
  * Key differences from the live SellDialog:
  * - Requires a past date (saleDate strictly before today).
- * - The selling price is NOT entered by the user — the backend resolves it from
- *   the product's price history for the chosen date.
+ * - The selling price is resolved from the product's price history for the chosen date
+ *   unless the price the sale was made at is entered; a different price is audit-logged.
  * - FIFO deduction is restricted to lots delivered on or before saleDate.
  * - Before recording a sale for a date, the product must have a historical stock
  *   delivery on or before that date (enforce this via the Stock In tab first).
@@ -58,6 +62,8 @@ export function BackfillSaleModal({
     quantityUnits: 1,
     paymentMode: 'CASH',
   })
+  const [priceText, setPriceText] = useState('')
+  const [submitAttempt, setSubmitAttempt] = useState<SubmitAttempt | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [serverError, setServerError] = useState<string | null>(null)
 
@@ -68,7 +74,8 @@ export function BackfillSaleModal({
   })
 
   const backfillMutation = useMutation({
-    mutationFn: (data: BackfillSaleRequest) => ancillaryApi.backfillSale(pumpId, data),
+    mutationFn: ({ data, idempotencyKey }: { data: BackfillSaleRequest; idempotencyKey: string }) =>
+      ancillaryApi.backfillSale(pumpId, data, idempotencyKey),
     onSuccess: () => {
       addToast(t('backfill.backfilled'), 'success')
       onSuccess()
@@ -90,6 +97,7 @@ export function BackfillSaleModal({
     else if (form.saleDate >= localDateInputValue()) errors.saleDate = t('backfill.dateNotPast')
     if (!form.quantityUnits || form.quantityUnits < 1) errors.quantity = t('validation.quantityMin')
     if (form.paymentMode === 'CREDIT' && !form.clientId) errors.client = t('validation.creditClient')
+    if (priceText && parseSellingPrice(priceText) == null) errors.price = t('setPrice.invalid')
     return errors
   }
 
@@ -99,6 +107,7 @@ export function BackfillSaleModal({
     setFieldErrors(errors)
     if (Object.keys(errors).length > 0) return
     setServerError(null)
+    setForm(f => ({ ...f, sellingPricePerUnit: parseSellingPrice(priceText) ?? undefined }))
     setStep('review')
   }
 
@@ -108,6 +117,12 @@ export function BackfillSaleModal({
     ...(hasQuantity ? [] : [t('sell.needQuantity')]),
     ...(form.paymentMode === 'CREDIT' && !form.clientId ? [t('sell.needClient')] : []),
   ]
+
+  const backfill = () => {
+    const attempt = attemptFor(submitAttempt, form)
+    setSubmitAttempt(attempt)
+    backfillMutation.mutate({ data: form, idempotencyKey: attempt.key })
+  }
 
   const stockAfter = selectedProduct && hasQuantity ? selectedProduct.currentStockUnits - form.quantityUnits : null
 
@@ -145,7 +160,7 @@ export function BackfillSaleModal({
             {t('common:actions.edit')}
           </button>
           <LoadingButton type="button" isLoading={backfillMutation.isPending} loadingLabel={t('actions.recording')}
-            onClick={() => backfillMutation.mutate(form)} className="ui-btn-primary">
+            onClick={backfill} className="ui-btn-primary">
             {t('backfill.confirm')}
           </LoadingButton>
         </>
@@ -182,6 +197,17 @@ export function BackfillSaleModal({
                   inputMode="numeric"
                   value={form.quantityUnits || ''}
                   onChange={e => setForm(f => ({ ...f, quantityUnits: parseInt(e.target.value) || 0 }))}
+                />
+              </FormField>
+
+              <FormField label={optional(t('backfill.salePrice'))} error={fieldErrors.price}
+                help={fieldErrors.price ? undefined : t('backfill.salePriceHelp')}>
+                <NumericInput
+                  unit="₹"
+                  min="0.01"
+                  step="0.01"
+                  value={priceText}
+                  onChange={e => setPriceText(e.target.value)}
                 />
               </FormField>
 
@@ -258,7 +284,8 @@ export function BackfillSaleModal({
               {form.paymentMode === 'CREDIT' && <ReviewRow label={t('fields.client')} value={form.clientName ?? '—'} />}
               {form.billNo && <ReviewRow label={t('fields.billNo')} value={form.billNo} />}
               {form.notes && <ReviewRow label={t('common:fields.notes')} value={form.notes} />}
-              <ReviewRow label={t('backfill.price')} value={t('backfill.priceFromHistory')} />
+              <ReviewRow label={t('backfill.price')} value={form.sellingPricePerUnit != null
+                ? <MoneyText value={form.sellingPricePerUnit} /> : t('backfill.priceFromHistory')} />
               <ReviewRow label={t('backfill.recordedAs')} value={<StatusBadge tone="neutral" label={t('fields.backfilled')} />} />
             </ReviewList>
             {serverError && <p role="alert" className="ui-alert ui-alert-danger">{serverError}</p>}

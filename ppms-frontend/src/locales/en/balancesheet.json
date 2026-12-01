@@ -77,7 +77,13 @@
     "regenerating": "Regenerating…",
     "regenerate": "Regenerate",
     "openShifts_one": "{{count}} shift still open — this sheet covers only closed shifts.",
-    "openShifts_other": "{{count}} shifts still open — this sheet covers only closed shifts."
+    "openShifts_other": "{{count}} shifts still open — this sheet covers only closed shifts.",
+    "changes": {
+      "title": "Changes since the sheet was generated",
+      "dipNet": "Dip P/L lines",
+      "productProfit": "Product sales profit",
+      "expenses": "Expenses"
+    }
   },
   "summary": {
     "title": "Cash & Revenue Summary",
@@ -101,16 +107,20 @@
     "grossProfit": "Gross Profit",
     "productSalesProfit": "Product Sales Profit",
     "expenses": "Expenses",
+    "bankCharges": "MDR / bank charges",
     "dipPl": "Dip P/L",
     "netProfit": "Net Profit",
-    "ownerOnly": "Financial details (cost, profit, P/L) are visible to Owner and Admin only."
+    "dayNetProfit": "Net Profit (before bad debt written off)",
+    "ownerOnly": "Financial details (cost, profit, P/L) are visible to Owner and Admin only.",
+    "chargebacks": "Chargebacks & refunds"
   },
   "fuel": {
     "title": "Fuel Breakdown",
     "caption": "Fuel breakdown",
     "region": "Fuel summary",
     "viewShifts": "View {{fuel}} shifts",
-    "shiftsLink": "Shifts"
+    "shiftsLink": "Shifts",
+    "deliveryShortage": "{{litres}} short of invoice"
   },
   "shifts": {
     "title": "Shift Breakdown",
@@ -199,6 +209,9 @@
     "caption": "Digital payment settlements",
     "settled": "Settled",
     "recordedOnDate": "Recorded on this date",
-    "recordedBy": "by {{name}}"
+    "recordedBy": "by {{name}}",
+    "chargesAndNet": "· charges {{charges}} · net {{net}}",
+    "bankChargesOnDate": "MDR / bank charges on these settlements:",
+    "chargebacksOnDate": "Chargebacks & refunds on this day:"
   }
 }

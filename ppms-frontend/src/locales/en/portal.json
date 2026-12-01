@@ -20,13 +20,51 @@
     "account": "Your credit account",
     "outstanding": "Outstanding balance",
     "creditLimit": "Credit limit",
-    "settled": "Your account is fully settled."
+    "settled": "Your account is fully settled.",
+    "payUpi": "Pay via UPI",
+    "scanToPay": "Scan with any UPI app to pay {{amount}}.",
+    "qrLabel": "UPI QR code to pay {{amount}}",
+    "confirmNote": "Your payment shows here once the pump records it.",
+    "subAccount": "Your sub-account",
+    "ownUsage": "Credit used on this account",
+    "noLimit": "No limit",
+    "subAccountNote": "This is a sub-account. The account balance and limit are held on the main account.",
+    "advance": "Paid ahead (advance)"
   },
   "errors": {
     "incomplete": "Enter the Pump ID, your 10-digit phone number and your 4 to 6 digit PIN.",
     "noMatch": "Details don't match. Check your phone number and PIN, or ask the pump for a PIN.",
-    "tooManyAttempts": "Too many attempts. Please wait 15 minutes and try again.",
+    "tooManyAttempts": "Too many attempts. Please wait {{minutes}} minutes and try again.",
     "lookupFailed": "Could not check your balance. Please try again."
   },
-  "footer": "Powered by PPMS — Petrol Pump Management System"
+  "footer": "Powered by PPMS — Petrol Pump Management System",
+  "usage": {
+    "title": "Credit by vehicle",
+    "none": "No credit this month.",
+    "unassigned": "Unknown or unrecorded vehicle"
+  },
+  "history": {
+    "show": "Recent transactions",
+    "thisMonth": "This month's statement",
+    "lastMonth": "Last month's statement",
+    "title": "Last 90 days",
+    "empty": "Nothing in the last 90 days.",
+    "disputed": "Disputed",
+    "sessionEnded": "Your session has ended. Check your balance again.",
+    "tooMany": "Too many statements downloaded. Please wait a few minutes.",
+    "failed": "Could not load. Please try again.",
+    "types": {
+      "SALE": "Fuel",
+      "COUNTER_SALE": "Shop purchase",
+      "PAYMENT": "Payment",
+      "INTEREST": "Interest",
+      "PAYMENT_REVERSAL": "Payment reversed",
+      "BOUNCE_CHARGE": "Bounce charge",
+      "CREDIT_NOTE": "Credit note",
+      "WRITE_OFF": "Written off",
+      "DEPOSIT_APPLIED": "Deposit applied",
+      "ADVANCE_REFUND": "Advance refunded",
+      "OPENING_BALANCE": "Opening balance"
+    }
+  }
 }

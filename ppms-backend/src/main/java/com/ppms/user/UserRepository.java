@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +27,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmployeeId(String employeeId);
 
+    List<User> findByPhoneNumberIn(Collection<String> phoneNumbers);
+
+    List<User> findByEmployeeIdIn(Collection<String> employeeIds);
+
     List<User> findByAssignedPumpIdAndRoleAndStatus(Long pumpId, UserRole role, UserStatus status);
 
     List<User> findByAssignedPumpIdAndStatus(Long pumpId, UserStatus status);
@@ -41,9 +47,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** Count of users with a given role — used by SUPER_ADMIN analytics. */
     long countByRole(UserRole role);
 
+    /** Staff with one of the roles who work at a real pump; demo pump staff are sample data. */
+    @Query("SELECT COUNT(u) FROM User u WHERE u.role IN :roles AND NOT EXISTS "
+            + "(SELECT p.id FROM PumpLocation p WHERE p.id = u.assignedPumpId AND p.demo = true)")
+    long countByRoleInOutsideDemoPumps(@Param("roles") Collection<UserRole> roles);
+
     /** Batch staff count per pump — returns [pumpId, count] pairs. Avoids N+1 when building owner summary. */
     @Query("SELECT u.assignedPumpId, COUNT(u) FROM User u WHERE u.assignedPumpId IN :pumpIds GROUP BY u.assignedPumpId")
     List<Object[]> countStaffByPumpIds(@Param("pumpIds") List<Long> pumpIds);
+
+    /** Users assigned to the pump, and users who worked a shift there between the dates, their own or someone else's. */
+    @Query("""
+            SELECT u FROM User u
+            WHERE u.assignedPumpId = :pumpId
+               OR EXISTS (SELECT s.id FROM Shift s
+                          WHERE s.pumpId = :pumpId AND s.operatorId = u.id AND s.shiftDate BETWEEN :from AND :to)
+               OR EXISTS (SELECT so.id FROM ShiftOperator so, Shift s
+                          WHERE so.shiftId = s.id AND s.pumpId = :pumpId AND so.operatorId = u.id
+                            AND s.shiftDate BETWEEN :from AND :to)
+            ORDER BY u.fullName
+            """)
+    List<User> findAssignedToOrWorkedAtPumpBetween(@Param("pumpId") Long pumpId, @Param("from") LocalDate from,
+                                                   @Param("to") LocalDate to);
 
     boolean existsByAssignedPumpId(Long assignedPumpId);
 

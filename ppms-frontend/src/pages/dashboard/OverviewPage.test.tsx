@@ -18,6 +18,9 @@ vi.mock('../../api/pumpApi', () => ({ pumpApi: { getMyPumps: vi.fn(), getCurrent
 vi.mock('../../api/shiftApi', () => ({ shiftApi: { getActiveShifts: vi.fn(), getShiftHistory: vi.fn() } }))
 vi.mock('../../api/inventoryApi', () => ({ inventoryApi: { getTankStocks: vi.fn() } }))
 vi.mock('../../api/attentionApi', () => ({ attentionApi: { getForPump: vi.fn(), getForMyPumps: vi.fn() } }))
+vi.mock('../../api/dayCloseApi', () => ({
+  dayCloseApi: { list: () => Promise.resolve({ content: [], page: 0, pageSize: 10, totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false }) },
+}))
 vi.mock('./overview/MoneyOverview', () => ({ MoneyOverview: () => null }))
 vi.mock('./overview/RevenueTrendChart', () => ({ RevenueTrendChart: () => null }))
 vi.mock('./overview/TankStockOverview', () => ({ TankStockOverview: () => null }))
@@ -56,15 +59,31 @@ describe('OverviewPage manager home', () => {
     vi.mocked(attentionApi.getForPump).mockResolvedValue([])
   })
 
-  it('shows a compact header, the four quick actions and a live row per open shift', async () => {
-    renderOverview('MANAGER')
+  it('shows a manager a compact header, the quick actions and live shifts refreshed every 15 seconds, without the inbox', async () => {
+    const { queryClient } = renderOverview('MANAGER')
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Highway Pump' })).toBeInTheDocument()
     expect(screen.queryByText('Live operations snapshot')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open shift' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dip check' })).toHaveAttribute('href', '/dashboard/inventory')
     expect(screen.getByRole('link', { name: 'Cash entry' })).toHaveAttribute('href', '/dashboard/cash')
+    expect(screen.getByRole('link', { name: 'Record settlement (amount credited)' })).toHaveAttribute('href', '/dashboard/settlements?action=record-settlement')
+    expect(screen.getByRole('link', { name: 'Bank deposit' })).toHaveAttribute('href', '/dashboard/cash?tab=safe&action=bank-deposit')
+    expect(screen.getAllByRole('button', { name: 'Record delivery' })).toHaveLength(1)
     expect(await screen.findByRole('link', { name: 'Raju · DU A · open 3h 10m · ₹1,250.00 credit' })).toBeInTheDocument()
+
+    const options = queryClient.getQueryCache().find({ queryKey: ['activeShifts', 4] })!.observers[0].options
+    expect(options.refetchInterval).toBe(15_000)
+    expect(options.refetchIntervalInBackground).toBe(false)
+    expect(screen.queryByRole('heading', { name: 'Needs attention today' })).not.toBeInTheDocument()
+    expect(attentionApi.getForPump).not.toHaveBeenCalled()
+  })
+
+  it('tells a manager to ask the owner when fuel prices were not set today, without a link to change them', async () => {
+    renderOverview('MANAGER')
+
+    expect(await screen.findByText("Highway Pump — ask the owner or an admin to set today's prices")).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Fuel prices not updated today/ })).not.toBeInTheDocument()
   })
 
   it('opens the existing open-shift and delivery forms from the quick actions', async () => {
@@ -74,28 +93,12 @@ describe('OverviewPage manager home', () => {
     await user.click(await screen.findByRole('button', { name: 'Open shift' }))
     expect(screen.getByRole('dialog', { name: 'Open shift form' })).toBeInTheDocument()
 
-    const delivery = screen.getByRole('button', { name: 'Delivery' })
+    const delivery = screen.getByRole('button', { name: 'Record delivery' })
     await vi.waitFor(() => expect(delivery).toBeEnabled())
     await user.click(delivery)
     expect(screen.getByRole('dialog', { name: 'Delivery form' })).toBeInTheDocument()
   })
 
-  it('refreshes open shifts every 15 seconds for a manager, only while the tab is visible', async () => {
-    const { queryClient } = renderOverview('MANAGER')
-    await screen.findByRole('heading', { level: 1, name: 'Highway Pump' })
-
-    const options = queryClient.getQueryCache().find({ queryKey: ['activeShifts', 4] })!.observers[0].options
-    expect(options.refetchInterval).toBe(15_000)
-    expect(options.refetchIntervalInBackground).toBe(false)
-  })
-
-  it('does not ask the manager home for the attention inbox', async () => {
-    renderOverview('MANAGER')
-
-    await screen.findByRole('heading', { level: 1, name: 'Highway Pump' })
-    expect(screen.queryByRole('heading', { name: 'Needs attention today' })).not.toBeInTheDocument()
-    expect(attentionApi.getForPump).not.toHaveBeenCalled()
-  })
 })
 
 describe('OverviewPage owner and accountant home', () => {
@@ -130,6 +133,16 @@ describe('OverviewPage owner and accountant home', () => {
     expect(inbox.parentElement).toBe(liveShifts.closest('.ui-dashboard-columns'))
   })
 
+  it('gives an owner the settlement, delivery and bank deposit shortcuts on the single-pump view', async () => {
+    renderOverview('OWNER')
+
+    expect(await screen.findByRole('link', { name: 'Record settlement (amount credited)' }))
+      .toHaveAttribute('href', '/dashboard/settlements?action=record-settlement')
+    expect(screen.getByRole('button', { name: 'Record delivery' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Bank deposit' })).toHaveAttribute('href', '/dashboard/cash?tab=safe&action=bank-deposit')
+    expect(screen.queryByRole('link', { name: 'Cash entry' })).not.toBeInTheDocument()
+  })
+
   it('links the three stat cards to the shifts, shift history and inventory pages', async () => {
     renderOverview('ADMIN')
 
@@ -144,6 +157,8 @@ describe('OverviewPage owner and accountant home', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Highway Pump' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Needs attention today' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Active Shifts/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Quick actions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Bank deposit' })).not.toBeInTheDocument()
     expect(shiftApi.getActiveShifts).not.toHaveBeenCalled()
   })
 })

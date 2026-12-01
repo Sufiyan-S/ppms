@@ -11,7 +11,8 @@
       "dip": "डिप नफा/तोटा",
       "shifts": "शिफ्ट",
       "expenses": "खर्च",
-      "interest": "व्याज आकारणी"
+      "interest": "व्याज आकारणी",
+      "gst": "GST सारांश"
     },
     "tabsLabel": "रिपोर्टचे प्रकार"
   },
@@ -67,7 +68,8 @@
     "litres": "लिटर",
     "profitLoss": "नफा/तोटा",
     "category": "वर्ग",
-    "description": "तपशील"
+    "description": "तपशील",
+    "closedAt": "बंद झाली"
   },
   "pl": {
     "totalRevenue": "एकूण विक्री",
@@ -76,7 +78,7 @@
     "dailyTable": "रोजच्या आकड्यांचा तक्ता",
     "dailyCaption": "दिवसानुसार विक्री, मालाचा खर्च आणि ढोबळ नफा",
     "dailyRegion": "रोजचे आकडे",
-    "revenueBreakdown": "विक्रीचा तपशील (रोख / UPI / कार्ड / क्रेडिट)",
+    "revenueBreakdown": "उत्पन्नाची विभागणी (रोख / UPI / कार्ड / फ्लीट कार्ड / क्रेडिट)",
     "creditSales": "क्रेडिट विक्री",
     "byFuelCaption": "इंधनानुसार नफा-तोटा",
     "byFuelPrintCaption": "इंधनानुसार नफा-तोटा, प्रिंट",
@@ -87,7 +89,17 @@
     "fuelOnlyNote": "ढोबळ नफा फक्त इंधन विक्रीचा आहे. चालवण्याचा खर्च (पगार, दुरुस्ती) यात धरलेला नाही.",
     "closedShiftsInRange_one": "या कालावधीत {{count}} बंद शिफ्ट.",
     "closedShiftsInRange_other": "या कालावधीत {{count}} बंद शिफ्ट.",
-    "printTitle": "नफा-तोटा रिपोर्ट"
+    "printTitle": "नफा-तोटा रिपोर्ट",
+    "totalCollected": "एकूण वसुली",
+    "operatingTitle": "परिचालन",
+    "productGrossProfit": "काउंटर उत्पादन मार्जिन",
+    "dipNetAmount": "ड्रेन आणि डिप तपासणी",
+    "approvedExpenses": "मंजूर खर्च",
+    "bankCharges": "MDR / बँक शुल्क",
+    "payrollPaid": "दिलेला पगार",
+    "netOperatingProfit": "निव्वळ परिचालन नफा",
+    "badDebtWrittenOff": "बुडीत कर्ज निर्लेखित",
+    "chargebacks": "चार्जबॅक व परतावे"
   },
   "duty": {
     "operator": "ऑपरेटर",
@@ -204,6 +216,54 @@
       "totals_one": "{{count}} ऑपरेटरकडे {{short}} कमी आणि {{over}} जास्त.",
       "totals_other": "{{count}} ऑपरेटरकडे {{short}} कमी आणि {{over}} जास्त.",
       "mostShort": "सर्वाधिक कमी: {{name}} ({{amount}})."
+    }
+  },
+  "autoClosedLeftOut_one": "या कालावधीतील {{count}} आपोआप बंद झालेली शिफ्ट शेवटचे रीडिंग नोंदवेपर्यंत वगळली आहे.",
+  "autoClosedLeftOut_other": "या कालावधीतील {{count}} आपोआप बंद झालेल्या शिफ्ट शेवटचे रीडिंग नोंदवेपर्यंत वगळल्या आहेत.",
+  "gst": {
+    "month": "महिना",
+    "accountantBanner": "तुमच्या अकाउंटंटसाठी — GSTR-3B भरण्यापूर्वी हे आकडे तुमच्या वह्या आणि बिलांशी जुळवा.",
+    "noPumpGstin": "सेटअप → GST तपशील मध्ये पंपाचा GSTIN नाही, त्यामुळे GST असलेली खरेदी नोंदवता येत नाही.",
+    "outputTax": "आउटपुट कर",
+    "inputTax": "इनपुट कर क्रेडिट",
+    "netPayable": "देय निव्वळ कर",
+    "creditCarriedForward": "पुढे नेलेले क्रेडिट",
+    "bucketsTitle": "GSTR-3B सारखे विभाग",
+    "bucketsCaption": "रिटर्न विभागानुसार महिन्याचा GST",
+    "buckets": {
+      "outward": "करपात्र बाह्य पुरवठा (काउंटर उत्पादने)",
+      "fromInvoices": "पैकी या महिन्यात दिलेल्या क्रेडिट इनव्हॉइसवर",
+      "fromCounterSales": "पैकी लगेच पैसे दिलेली काउंटर विक्री",
+      "nonGstFuel": "GST बाहेरील पुरवठा (पेट्रोल आणि डिझेल)",
+      "input": "इनपुट कर क्रेडिट (काउंटर उत्पादन खरेदी)",
+      "net": "निव्वळ: आउटपुट कर वजा इनपुट कर",
+      "lessCreditNotes": "वजा: जारी GST क्रेडिट नोट्स",
+      "lessCancelledInvoices": "वजा: या महिन्यात रद्द केलेली इनव्हॉइस",
+      "uninvoicedCreditSales": "उधार काउंटर विक्री ज्यांचे इनव्हॉइस अजून बनले नाही (वर समाविष्ट नाही)"
+    },
+    "notes": {
+      "creditSales": "उधारीवर विकलेली काउंटर उत्पादने त्यांचे क्रेडिट इनव्हॉइस दिलेल्या महिन्यात मोजली जातात.",
+      "fuel": "पेट्रोल आणि डिझेल GST बाहेर आहेत, त्यामुळे इंधन विक्रीवर कर नाही आणि इंधन डिलिव्हरीवर इनपुट क्रेडिट नाही.",
+      "zeroRated_one": "या महिन्यात {{count}} काउंटर विक्री 0% GST वर होती, म्हणून तिच्यावर कर दिसत नाही.",
+      "zeroRated_other": "या महिन्यात {{count}} काउंटर विक्री 0% GST वर होत्या, म्हणून त्यांच्यावर कर दिसत नाही."
+    },
+    "registerTitle": "GST इनपुट रजिस्टर",
+    "registerCaption": "GST असलेली काउंटर उत्पादन खरेदी बिले",
+    "noPurchases": "या महिन्यात GST असलेली कोणतीही काउंटर उत्पादन खरेदी नाही.",
+    "ratePercent": "{{rate}}%",
+    "columns": {
+      "section": "विभाग",
+      "description": "तपशील",
+      "taxableValue": "करपात्र मूल्य",
+      "cgst": "CGST",
+      "sgst": "SGST",
+      "igst": "IGST",
+      "invoiceDate": "बिल तारीख",
+      "invoiceNumber": "बिल क्र.",
+      "supplier": "पुरवठादार",
+      "product": "उत्पादन",
+      "rate": "दर",
+      "total": "एकूण"
     }
   }
 }

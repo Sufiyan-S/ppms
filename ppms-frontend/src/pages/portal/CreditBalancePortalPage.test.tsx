@@ -10,8 +10,8 @@ vi.mock('axios', async (importOriginal) => {
 
 import CreditBalancePortalPage from './CreditBalancePortalPage'
 
-function httpError(status: number) {
-  return { isAxiosError: true, response: { status, data: { message: 'No credit account matches these details.' } } }
+function httpError(status: number, params: Record<string, unknown> = {}) {
+  return { isAxiosError: true, response: { status, data: { message: 'No credit account matches these details.', params } } }
 }
 
 async function lookUp(pin = '4821') {
@@ -28,8 +28,15 @@ describe('CreditBalancePortalPage', () => {
     post.mockReset()
   })
 
+  it('fills the pump from the link a reminder sends', () => {
+    window.history.pushState({}, '', '/portal/credit-balance?pump=12')
+    render(<CreditBalancePortalPage />)
+    expect(screen.getByLabelText('Pump ID')).toHaveValue(12)
+    window.history.pushState({}, '', '/')
+  })
+
   it('looks the balance up with pump, phone and PIN and shows the amounts without a name', async () => {
-    post.mockResolvedValue({ data: { outstandingAmount: 1250.5, creditLimit: 50000 } })
+    post.mockResolvedValue({ data: { outstandingAmount: 1250.5, creditLimit: 50000, unlimited: false, subAccount: false, upiPayLink: null, vehicleUsage: [] } })
     await lookUp()
 
     expect(post).toHaveBeenCalledWith('/public/credit-balance', { pumpId: 3, phone: '9876543210', pin: '4821' })
@@ -54,10 +61,10 @@ describe('CreditBalancePortalPage', () => {
     )
   })
 
-  it('says to wait when there were too many attempts', async () => {
-    post.mockRejectedValue(httpError(429))
+  it('says how long the lock lasts when it has grown after repeated lockouts', async () => {
+    post.mockRejectedValue(httpError(429, { minutes: 60 }))
     await lookUp()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Please wait 15 minutes and try again.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Please wait 60 minutes and try again.')
   })
 
   it('does not call the server with a PIN that is too short', async () => {

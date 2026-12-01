@@ -20,11 +20,12 @@ import { fmtDate } from './ancillaryFormat'
  * Editing remaining quantity automatically adjusts product.currentStockUnits on the backend.
  */
 export function StockLotsPanel({
-  pumpId, product, isOwnerOrAdmin, onClose, onUpdated,
+  pumpId, product, isOwnerOrAdmin, canViewCost, onClose, onUpdated,
 }: {
   pumpId: number
   product: AncillaryProduct
   isOwnerOrAdmin: boolean
+  canViewCost: boolean
   onClose: () => void
   onUpdated: () => void
 }) {
@@ -63,7 +64,7 @@ export function StockLotsPanel({
   const startEdit = (lot: AncillaryLotDetail) => {
     setEditingLotId(lot.id)
     setEditForm({
-      costPricePerUnit: lot.costPricePerUnit.toString(),
+      costPricePerUnit: lot.costPricePerUnit?.toString() ?? '',
       remainingQuantity: lot.remainingQuantity.toString(),
     })
     setEditError(null)
@@ -87,7 +88,7 @@ export function StockLotsPanel({
   const columns: DataTableColumn<AncillaryLotDetail>[] = [
     { key: 'inDate', header: t('lots.inDate') },
     { key: 'billNo', header: t('fields.billNo') },
-    { key: 'costPrice', header: t('lots.costPrice'), numeric: true },
+    ...(canViewCost ? [{ key: 'costPrice', header: t('lots.costPrice'), numeric: true }] : []),
     { key: 'remaining', header: t('lots.remaining'), numeric: true },
     { key: 'original', header: t('lots.original'), numeric: true },
     ...(isOwnerOrAdmin ? [{ key: 'actions', header: t('lots.actions'), align: 'right' as const }] : []),
@@ -180,7 +181,7 @@ export function StockLotsPanel({
                         <>
                           <td className="text-ink">{fmtDate(lot.deliveryDate)}</td>
                           <td className="text-ink-3">{lot.invoiceReference ?? '—'}</td>
-                          <td className="text-right"><MoneyText value={lot.costPricePerUnit} className="font-medium text-ink" /></td>
+                          {canViewCost && <td className="text-right"><MoneyText value={lot.costPricePerUnit} className="font-medium text-ink" /></td>}
                           <td className="text-right">
                             <span className="font-semibold text-ink">{lot.remainingQuantity}</span>
                           </td>

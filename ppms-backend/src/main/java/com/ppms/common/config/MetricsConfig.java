@@ -6,10 +6,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Defines Prometheus counters for key business events.
+ * Defines Micrometer counters for key business events.
  *
- * Counters increment monotonically and are scraped by Prometheus via /actuator/prometheus.
- * Grafana dashboards can be built on top of these to answer:
+ * Counters increment monotonically in the in-memory meter registry; no metrics endpoint is exposed.
+ * They answer:
  *   - How many shifts were opened/closed in the last hour?
  *   - How many login failures are we seeing? (spike = brute-force attack)
  *   - How many credit payments were recorded?

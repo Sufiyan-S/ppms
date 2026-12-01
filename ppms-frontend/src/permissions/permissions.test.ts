@@ -94,6 +94,19 @@ describe('canPerformAction', () => {
     ['credit:apply-interest', 'MANAGER', true],
     ['credit:waive-interest', 'OWNER', true],
     ['credit:waive-interest', 'MANAGER', false],
+    ['credit:reverse-payment', 'OWNER', true],
+    ['credit:reverse-payment', 'ADMIN', true],
+    ['credit:reverse-payment', 'MANAGER', false],
+    ['cost:view', 'OWNER', true],
+    ['cost:view', 'ADMIN', true],
+    ['cost:view', 'MANAGER', false],
+    ['cost:view', 'OPERATOR', false],
+    ['cost:view', 'ACCOUNTANT', false],
+    ['fuelPrice:set', 'OWNER', true],
+    ['fuelPrice:set', 'ADMIN', true],
+    ['fuelPrice:set', 'MANAGER', false],
+    ['product:stock-in', 'ADMIN', true],
+    ['product:stock-in', 'MANAGER', false],
   ])('%s for %s is %s', (action, role, expected) => {
     expect(canPerformAction(action, role)).toBe(expected)
   })

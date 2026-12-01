@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  * Includes invoice reference from the linked TankerDelivery (null for DIP adjustment lots).
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class InventoryLotDetailResponse {
@@ -38,4 +38,8 @@ public class InventoryLotDetailResponse {
     /** Always ACTIVE — exhausted lots are excluded from this response. */
     private String status;
     private OffsetDateTime createdAt;
+
+    public InventoryLotDetailResponse withoutCost() {
+        return toBuilder().costPricePerUnit(null).build();
+    }
 }

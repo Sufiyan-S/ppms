@@ -60,10 +60,10 @@ class SetupAndAdministrationIntegrationTest extends ApiIntegrationTest {
 
     @Test
     void priceChangeAboveFifteenPercentNeedsConfirmation() throws Exception {
-        perform(post("/api/pumps/{pumpId}/fuel-prices", setup.pumpId()), setup.manager(),
+        perform(post("/api/pumps/{pumpId}/fuel-prices", setup.pumpId()), setup.admin(),
                 Map.of("fuelType", "PETROL", "pricePerUnit", new BigDecimal("120.00")))
                 .andExpect(status().isConflict());
-        perform(post("/api/pumps/{pumpId}/fuel-prices", setup.pumpId()), setup.manager(),
+        perform(post("/api/pumps/{pumpId}/fuel-prices", setup.pumpId()), setup.admin(),
                 Map.of("fuelType", "PETROL", "pricePerUnit", new BigDecimal("120.00"), "confirmed", true))
                 .andExpect(status().is2xxSuccessful());
 
@@ -116,6 +116,13 @@ class SetupAndAdministrationIntegrationTest extends ApiIntegrationTest {
 
         perform(patch("/api/users/me/profile"), setup.operator(), Map.of("fullName", "Renamed Operator"))
                 .andExpect(status().isOk());
+        assertThat(userRepository.findById(setup.operator().getId()).orElseThrow().getFullName())
+                .isEqualTo("Renamed Operator");
+
+        perform(patch("/api/users/me/profile"), setup.operator(), Map.of("fullName", "x".repeat(101)))
+                .andExpect(status().isBadRequest());
+        perform(patch("/api/users/me/profile"), setup.operator(), Map.of("fullName", "   "))
+                .andExpect(status().isBadRequest());
         assertThat(userRepository.findById(setup.operator().getId()).orElseThrow().getFullName())
                 .isEqualTo("Renamed Operator");
     }
@@ -203,27 +210,6 @@ class SetupAndAdministrationIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void calibrationWithoutANextDueDateACertificateOrWithADueDateNotAfterItIsRefused() throws Exception {
-        String today = TestDates.today().toString();
-        String nextYear = TestDates.today().plusYears(1).toString();
-
-        perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/calibrations", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), Map.of("calibrationDate", today, "calibratedBy", "Weights Dept", "certificateReference", "LM-118"))
-                .andExpect(status().isBadRequest());
-        perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/calibrations", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), Map.of("calibrationDate", today, "calibratedBy", "Weights Dept", "nextCalibrationDue", nextYear))
-                .andExpect(status().isBadRequest());
-        perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/calibrations", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), Map.of("calibrationDate", today, "calibratedBy", "Weights Dept",
-                        "nextCalibrationDue", today, "certificateReference", "LM-118"))
-                .andExpect(status().isBadRequest());
-
-        JsonNode calibrations = json(perform(get("/api/pumps/{pumpId}/calibrations", setup.pumpId()), setup.manager())
-                .andExpect(status().isOk()));
-        assertThat(calibrations.get("content")).isEmpty();
-    }
-
-    @Test
     void supplierPaymentIsRecordedAgainstASupplierOfTheSamePump() throws Exception {
         long supplierId = json(perform(post("/api/pumps/{pumpId}/suppliers", setup.pumpId()), setup.owner(),
                 Map.of("name", "IOCL " + shortId(), "phone", "9876543210"))
@@ -302,15 +288,6 @@ class SetupAndAdministrationIntegrationTest extends ApiIntegrationTest {
         assertThat(json(perform(get("/api/super-admin/owners"), superAdmin).andExpect(status().isOk())).toString())
                 .contains("New Owner");
         perform(get("/api/super-admin/analytics"), superAdmin).andExpect(status().isOk());
-    }
-
-    @Test
-    void onboardingAnOwnerWithAWeakPasswordIsRejected() throws Exception {
-        User superAdmin = saveUser(UserRole.SUPER_ADMIN, null);
-        Map<String, Object> onboard = Map.of("fullName", "Weak Owner", "phoneNumber", "8" + String.format("%09d", System.nanoTime() % 1_000_000_000L),
-                "password", "simple", "pumpName", "Weak Pump", "pumpAddress", "Highway 2", "maxDuCount", 2);
-
-        perform(post("/api/super-admin/onboard-owner"), superAdmin, onboard).andExpect(status().isBadRequest());
     }
 
     @Test

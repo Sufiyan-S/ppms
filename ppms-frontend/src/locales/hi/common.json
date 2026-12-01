@@ -130,7 +130,16 @@
     "shopSale": "दुकान बिक्री",
     "interest": "ब्याज",
     "paid": "भुगतान हुआ",
-    "overdue": "समय पार"
+    "overdue": "समय पार",
+    "reversed": "उलटाया गया",
+    "paymentReversal": "भुगतान उलटाया",
+    "bounceCharge": "बाउंस शुल्क",
+    "demo": "डेमो",
+    "openingBalance": "शुरुआती बकाया",
+    "creditNote": "क्रेडिट नोट",
+    "writeOff": "बट्टे खाते",
+    "depositApplied": "डिपॉज़िट लगाया",
+    "advanceRefund": "एडवांस वापसी"
   },
   "passwordInput": {
     "show": "पासवर्ड दिखाएँ"
@@ -153,7 +162,8 @@
     "FLEET_CARD": "फ़्लीट कार्ड",
     "CREDIT": "क्रेडिट",
     "BANK_TRANSFER": "बैंक ट्रांसफ़र",
-    "OTHER": "अन्य"
+    "OTHER": "अन्य",
+    "CHEQUE": "चेक"
   },
   "notices": {
     "noPumpTitle": "कोई पंप नहीं चुना गया",
@@ -184,5 +194,16 @@
   "loadError": {
     "message": "यह लोड नहीं हो सका। कनेक्शन जाँचें और फिर से कोशिश करें।"
   },
-  "duNumber": "DU #{{number}}"
+  "duNumber": "DU #{{number}}",
+  "cashCount": {
+    "note": "₹{{value}}",
+    "noteCount": "{{note}} के नोटों की संख्या",
+    "addNote": "एक {{note}} का नोट जोड़ें",
+    "removeNote": "एक {{note}} का नोट हटाएँ",
+    "coins": "सिक्के",
+    "coinsAmount": "सिक्के रुपये में",
+    "total": "कुल गिनती",
+    "typeTotal": "सिर्फ़ कुल राशि लिखें",
+    "countNotes": "नोट गिनकर भरें"
+  }
 }

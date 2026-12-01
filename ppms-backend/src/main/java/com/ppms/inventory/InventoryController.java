@@ -2,15 +2,18 @@ package com.ppms.inventory;
 
 import com.ppms.common.dto.PagedResponse;
 import com.ppms.fuel.FuelType;
+import com.ppms.user.CostVisibility;
 import com.ppms.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -20,6 +23,8 @@ public class InventoryController {
 
     private final InventoryWorkflowService workflowService;
     private final InventoryQueryService queryService;
+    private final WetStockReconciliationService reconciliationService;
+    private final DeliveryReceiptService deliveryReceiptService;
 
     /**
      * GET /api/inventory/{pumpId}/tanks
@@ -41,8 +46,8 @@ public class InventoryController {
             @PathVariable Long pumpId,
             @Valid @RequestBody RecordDeliveryRequest request,
             @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(workflowService.recordDelivery(pumpId, request, currentUser));
+        return ResponseEntity.status(HttpStatus.CREATED).body(CostVisibility.hideCostUnlessAllowed(currentUser,
+                workflowService.recordDelivery(pumpId, request, currentUser), TankerDeliveryResponse::withoutCost));
     }
 
     /**
@@ -55,8 +60,8 @@ public class InventoryController {
             @PathVariable Long pumpId,
             @Valid @RequestBody RecordBatchDeliveryRequest request,
             @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(workflowService.recordBatchDelivery(pumpId, request, currentUser));
+        return ResponseEntity.status(HttpStatus.CREATED).body(CostVisibility.hideCostInListUnlessAllowed(currentUser,
+                workflowService.recordBatchDelivery(pumpId, request, currentUser), TankerDeliveryResponse::withoutCost));
     }
 
     /**
@@ -70,7 +75,8 @@ public class InventoryController {
             @PathVariable Long deliveryId,
             @Valid @RequestBody UpdateDeliveryRequest request,
             @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(workflowService.updateDelivery(pumpId, deliveryId, request, currentUser));
+        return ResponseEntity.ok(CostVisibility.hideCostUnlessAllowed(currentUser,
+                workflowService.updateDelivery(pumpId, deliveryId, request, currentUser), TankerDeliveryResponse::withoutCost));
     }
 
     /**
@@ -82,8 +88,10 @@ public class InventoryController {
     public ResponseEntity<PagedResponse<TankerDeliveryResponse>> getDeliveries(
             @PathVariable Long pumpId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
-        return ResponseEntity.ok(queryService.getDeliveries(pumpId, page, size));
+            @RequestParam(defaultValue = "50") int size,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(CostVisibility.hideCostInPageUnlessAllowed(currentUser,
+                queryService.getDeliveries(pumpId, page, size), TankerDeliveryResponse::withoutCost));
     }
 
     /**
@@ -134,8 +142,11 @@ public class InventoryController {
      */
     @GetMapping("/{pumpId}/deliveries/latest")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
-    public ResponseEntity<List<TankerDeliveryResponse>> getLatestInvoiceLines(@PathVariable Long pumpId) {
-        return ResponseEntity.ok(queryService.getLatestInvoiceLines(pumpId));
+    public ResponseEntity<List<TankerDeliveryResponse>> getLatestInvoiceLines(
+            @PathVariable Long pumpId,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(CostVisibility.hideCostInListUnlessAllowed(currentUser,
+                queryService.getLatestInvoiceLines(pumpId), TankerDeliveryResponse::withoutCost));
     }
 
     /**
@@ -166,6 +177,16 @@ public class InventoryController {
     }
 
     /**
+     * GET /api/inventory/{pumpId}/receipt-nozzles
+     * Active nozzles drawing from the pump's tanks, with their last meter reading, for a delivery receipt check.
+     */
+    @GetMapping("/{pumpId}/receipt-nozzles")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<List<ReceiptNozzleResponse>> getReceiptNozzles(@PathVariable Long pumpId) {
+        return ResponseEntity.ok(deliveryReceiptService.findReceiptNozzles(pumpId));
+    }
+
+    /**
      * GET /api/inventory/{pumpId}/tanks/{tankId}/lots
      * Active FIFO lots for one tank, oldest first.
      */
@@ -173,7 +194,23 @@ public class InventoryController {
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
     public ResponseEntity<List<InventoryLotDetailResponse>> getActiveTankLots(
             @PathVariable Long pumpId,
-            @PathVariable Long tankId) {
-        return ResponseEntity.ok(queryService.getActiveTankLots(pumpId, tankId));
+            @PathVariable Long tankId,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(CostVisibility.hideCostInListUnlessAllowed(currentUser,
+                queryService.getActiveTankLots(pumpId, tankId), InventoryLotDetailResponse::withoutCost));
+    }
+
+    /**
+     * GET /api/inventory/{pumpId}/reconciliation?from=&to=&tankId=
+     * Daily wet-stock reconciliation per tank over at most 92 days ending no later than today.
+     */
+    @GetMapping("/{pumpId}/reconciliation")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<WetStockReconciliationResponse> getReconciliation(
+            @PathVariable Long pumpId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long tankId) {
+        return ResponseEntity.ok(reconciliationService.reconcile(pumpId, from, to, tankId));
     }
 }

@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, BarChart2, CheckCircle2, ClipboardCheck, Clock, CreditCard, FileText, Fuel, Gauge, Landmark,
-  Search, Settings, Wrench, ZapOff, type LucideIcon,
+  AlertTriangle, BarChart2, CalendarCheck, CheckCircle2, ClipboardCheck, Clock, CreditCard, Droplets, FileText, Fuel, Gauge, Landmark,
+  Ruler, Search, Settings, Truck, Vault, Wrench, ZapOff, type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { attentionApi } from '../../../api/attentionApi'
@@ -27,6 +27,12 @@ const ICON_BY_TYPE: Record<AttentionType, LucideIcon> = {
   CALIBRATIONS_DUE: Wrench,
   STALE_FUEL_PRICES: Fuel,
   SETUP_INCOMPLETE: Settings,
+  WET_STOCK_LOSS: Droplets,
+  MISSING_DIPS: Ruler,
+  STOCK_SHORTFALL: Truck,
+  SHORTAGE_CLAIMS_OPEN: Truck,
+  PENDING_CASH_DROPS: Vault,
+  DAY_CLOSES_UNAPPROVED: CalendarCheck,
 }
 
 const SEVERITY_CHIP: Record<AttentionSeverity, string> = {

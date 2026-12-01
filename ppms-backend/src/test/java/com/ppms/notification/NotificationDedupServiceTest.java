@@ -84,6 +84,17 @@ class NotificationDedupServiceTest {
         assertThat(dedupKeysOf(otherPumpId)).containsExactly(upiSeries(otherPumpId) + ":" + YESTERDAY);
     }
 
+    @Test
+    void underscoreInTheSeriesKeyMatchesOnlyAnUnderscore() {
+        String lookalikeSeries = "SETTLEMENTXREMINDER:UPI:" + pumpId;
+        dedupService.insertDaily(pumpId, NotificationType.SETTLEMENT_REMINDER, lookalikeSeries, YESTERDAY, "Lookalike", "Kept",
+                Map.of("paymentTypeCode", "UPI"));
+
+        upiReminder(pumpId, TODAY);
+
+        assertThat(dedupKeysOf(pumpId)).containsExactlyInAnyOrder(lookalikeSeries + ":" + YESTERDAY, upiSeries(pumpId) + ":" + TODAY);
+    }
+
     private void upiReminder(Long pump, LocalDate day) {
         dedupService.insertDaily(pump, NotificationType.SETTLEMENT_REMINDER, upiSeries(pump), day,
                 "UPI Settlement Reminder", "Record today's UPI settlement", Map.of("paymentTypeCode", "UPI"));

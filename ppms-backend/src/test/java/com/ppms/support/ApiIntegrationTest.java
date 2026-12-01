@@ -15,6 +15,9 @@ import com.ppms.pump.PumpShiftDefinitionRepository;
 import com.ppms.pump.TankStatus;
 import com.ppms.pump.UndergroundTank;
 import com.ppms.pump.UndergroundTankRepository;
+import com.ppms.shift.Shift;
+import com.ppms.shift.ShiftRepository;
+import com.ppms.shift.ShiftStatus;
 import com.ppms.user.User;
 import com.ppms.user.UserRepository;
 import com.ppms.user.UserRole;
@@ -39,6 +42,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -57,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public abstract class ApiIntegrationTest {
 
     protected static final String PASSWORD = "Secret@123";
+    protected static final BigDecimal TEST_DEFAULT_CREDIT_LIMIT = new BigDecimal("10000000.00");
     private static final AtomicLong PHONE_SEQUENCE = new AtomicLong(System.nanoTime() % 1_000_000_000L);
 
     @Autowired protected MockMvc mockMvc;
@@ -69,6 +74,7 @@ public abstract class ApiIntegrationTest {
     @Autowired protected PumpShiftDefinitionRepository shiftDefinitionRepository;
     @Autowired protected PasswordEncoder passwordEncoder;
     @Autowired private EntityManagerFactory entityManagerFactory;
+    @Autowired private ShiftRepository shiftRepository;
 
     private final Map<Long, Cookie> cookiesByUserId = new HashMap<>();
     private final String clientAddress = TestAddresses.randomPrivateAddress();
@@ -81,7 +87,10 @@ public abstract class ApiIntegrationTest {
         }
     }
 
-    /** A pump with staff, a petrol tank holding {@code stockLitres} (as a real delivery lot), price ₹100/L. */
+    /**
+     * A pump with staff, a petrol tank holding {@code stockLitres} (as a real delivery lot), price ₹100/L. New credit
+     * clients start with a ₹1 crore limit, so tests that are not about limits can sell on credit.
+     */
     protected PumpSetup createPumpWithStock(String stockLitres) throws Exception {
         User owner = saveUser(UserRole.OWNER, null);
         PumpLocation pump = pumpLocationRepository.save(PumpLocation.builder()
@@ -89,6 +98,9 @@ public abstract class ApiIntegrationTest {
                 .name("Pump " + shortId())
                 .address("Test address")
                 .maxDuCount(4)
+                .defaultCreditLimit(TEST_DEFAULT_CREDIT_LIMIT)
+                // Tests about other features close shifts directly; the blind count tests turn it back on.
+                .blindCashCount(false)
                 .build());
         User admin = saveUser(UserRole.ADMIN, pump.getId());
         User manager = saveUser(UserRole.MANAGER, pump.getId());
@@ -136,6 +148,30 @@ public abstract class ApiIntegrationTest {
         return setup;
     }
 
+    /**
+     * A closed shift of today in the all-day slot with no sales, for tests that close today: a day cannot be closed
+     * while one of its slots has not ended and none of its shifts was closed.
+     */
+    protected void markTodaysShiftSlotWorked(PumpSetup setup) {
+        shiftRepository.save(Shift.builder()
+                .pumpId(setup.pumpId())
+                .duId(setup.du().getId())
+                .operatorId(setup.operator().getId())
+                .openedByUserId(setup.manager().getId())
+                .shiftDefinitionId(setup.allDayShift().getId())
+                .shiftDate(TestDates.today())
+                .actualStartTime(TestDates.now().minusMinutes(1))
+                .actualEndTime(TestDates.now())
+                .status(ShiftStatus.CLOSED_BALANCED)
+                .cashCollected(BigDecimal.ZERO)
+                .upiCollected(BigDecimal.ZERO)
+                .cardCollected(BigDecimal.ZERO)
+                .fleetCardCollected(BigDecimal.ZERO)
+                .creditTotal(BigDecimal.ZERO)
+                .totalAmountDue(BigDecimal.ZERO)
+                .build());
+    }
+
     protected void setFuelPrice(PumpSetup setup, String price) throws Exception {
         perform(post("/api/pumps/{pumpId}/fuel-prices", setup.pumpId()), setup.owner(),
                 Map.of("fuelType", "PETROL", "pricePerUnit", new BigDecimal(price), "confirmed", true))
@@ -148,8 +184,25 @@ public abstract class ApiIntegrationTest {
                         "quantityDelivered", new BigDecimal(litres),
                         "costPricePerUnit", new BigDecimal(costPerLitre),
                         "deliveryDate", date.toString(),
-                        "invoiceReference", "INV-" + shortId()))
+                        "invoiceReference", "INV-" + shortId(),
+                        "receiptCheck", receiptCheckReceiving(setup.pumpId(), setup.tank().getId(), litres)))
                 .andExpect(status().is2xxSuccessful()));
+    }
+
+    /** A receipt check that finds exactly {@code litres} in the tank, with no sales while unloading. */
+    protected Map<String, Object> receiptCheckReceiving(Long pumpId, Long tankId, String litres) {
+        return receiptCheck(pumpId, tankId, "0", litres);
+    }
+
+    /** Dips before and after unloading, with every nozzle on the tank reading the same at both. */
+    protected Map<String, Object> receiptCheck(Long pumpId, Long tankId, String dipBefore, String dipAfter) {
+        List<Map<String, Object>> readings = nozzleRepository.findActiveTankNozzlesByPumpId(pumpId).stream()
+                .filter(nozzle -> tankId.equals(nozzle.getTankId()))
+                .map(nozzle -> Map.<String, Object>of("nozzleId", nozzle.getId(),
+                        "readingBefore", nozzle.getLastReading(), "readingAfter", nozzle.getLastReading()))
+                .toList();
+        return Map.of("dipBeforeLitres", new BigDecimal(dipBefore), "dipAfterLitres", new BigDecimal(dipAfter),
+                "nozzleReadings", readings);
     }
 
     protected ResultActions perform(MockHttpServletRequestBuilder request, User user) throws Exception {
@@ -200,7 +253,8 @@ public abstract class ApiIntegrationTest {
     protected User saveUser(UserRole role, Long assignedPumpId) {
         String unique = shortId();
         return userRepository.save(User.builder()
-                .employeeId("EMP-" + unique)
+                // The whole UUID: eight characters collided across the thousands of users the suite creates.
+                .employeeId("EMP-" + UUID.randomUUID())
                 .fullName(role + " " + unique)
                 .phoneNumber(nextPhoneNumber())
                 .passwordHash(passwordEncoder.encode(PASSWORD))

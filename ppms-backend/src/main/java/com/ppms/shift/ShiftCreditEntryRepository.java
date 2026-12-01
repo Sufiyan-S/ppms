@@ -41,16 +41,21 @@ public interface ShiftCreditEntryRepository extends JpaRepository<ShiftCreditEnt
     @Query("SELECT e FROM ShiftCreditEntry e WHERE e.clientId IN :clientIds AND e.voidStatus = 'ACTIVE'")
     List<ShiftCreditEntry> findActiveByClientIdIn(@Param("clientIds") java.util.Collection<Long> clientIds);
 
+    @Query("""
+            SELECT e FROM ShiftCreditEntry e
+            WHERE e.clientId IN :clientIds AND e.voidStatus = 'ACTIVE' AND e.saleDate BETWEEN :fromDate AND :toDate
+            ORDER BY e.saleDate ASC, e.id ASC
+            """)
+    List<ShiftCreditEntry> findActiveByClientIdInAndSaleDateBetween(@Param("clientIds") java.util.Collection<Long> clientIds,
+                                                                    @Param("fromDate") LocalDate fromDate,
+                                                                    @Param("toDate") LocalDate toDate);
+
     /**
      * Sale date of the oldest ACTIVE (non-voided) credit entry of the given clients, where the interest grace
      * period starts. A voided first entry was never owed, so it does not start the clock.
      */
     @Query("SELECT MIN(e.saleDate) FROM ShiftCreditEntry e WHERE e.clientId IN :clientIds AND e.voidStatus = 'ACTIVE'")
     Optional<LocalDate> findOldestSaleDateByClientIds(@Param("clientIds") java.util.Collection<Long> clientIds);
-
-    /** Rows of [clientId, oldest ACTIVE sale date]. */
-    @Query("SELECT e.clientId, MIN(e.saleDate) FROM ShiftCreditEntry e WHERE e.clientId IN :clientIds AND e.voidStatus = 'ACTIVE' GROUP BY e.clientId")
-    List<Object[]> findOldestSaleDatesByClientIds(@Param("clientIds") java.util.Collection<Long> clientIds);
 
     boolean existsByClientId(Long clientId);
 

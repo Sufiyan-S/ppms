@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { withToggled } from '../../../utils/setToggle'
-import { serverMessage } from '../../../utils/apiError'
+import { parseApiError } from '../../../utils/apiError'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { reportApi } from '../../../api/reportApi'
@@ -18,7 +18,7 @@ import { shiftsForFuelUrl } from '../../../utils/drillDown'
 import { formatIstDate } from '../../../utils/date'
 import { printWhenFontsReady } from '../../../i18n/fonts'
 import { useReportRange, yesterdayToTodayRange } from '../useReportRange'
-import { DateRangeInputs, EmptyRangeSuggestion, ErrorBox, PrintHeader, ReportFilterBar, ReportSummary, SummaryCard } from '../shared'
+import { AutoClosedNote, DateRangeInputs, EmptyRangeSuggestion, ErrorBox, PrintHeader, ReportFilterBar, ReportSummary, SummaryCard } from '../shared'
 import { PageSection } from '../../../components/layout/PageSection'
 import { StatusBadge } from '../../../components/StatusBadge'
 import { fmtShortDate } from '../reportFormat'
@@ -26,6 +26,7 @@ import { ProfitLossDailyChart } from '../charts/ProfitLossDailyChart'
 import { DataTable } from '../../../components/DataTable'
 import type { DataTableColumn } from '../../../components/DataTable'
 import { LitresText, MoneyText } from '../../../components/AmountText'
+import { OperatingProfitSection, RevenueBreakdown } from './ProfitLossBreakdowns'
 import { codeLabel } from '../../../constants/labels'
 
 // CSV headers stay in English: the files are shared with accountants.
@@ -118,26 +119,6 @@ function FuelFigureCells({ row }: { row: ProfitLossFuelLine }) {
   )
 }
 
-function RevenueBreakdown({ report, className }: { report: ProfitLossReport; className: string }) {
-  const { t } = useTranslation(['reports', 'common'])
-  const figures = [
-    { key: 'cash', label: t('common:paymentMethods.CASH'), value: report.totalCashRevenue, tone: undefined },
-    { key: 'upi', label: t('common:paymentMethods.UPI'), value: report.totalUpiRevenue, tone: undefined },
-    { key: 'card', label: t('common:paymentMethods.CARD'), value: report.totalCardRevenue, tone: undefined },
-    { key: 'credit', label: t('pl.creditSales'), value: report.totalCreditRevenue, tone: 'warn' as const },
-  ]
-  return (
-    <div className={`grid grid-cols-4 gap-3 ${className}`}>
-      {figures.map((figure) => (
-        <div key={figure.key}>
-          <p className="ui-kpi-label">{figure.label}</p>
-          <MoneyText value={figure.value} tone={figure.tone} className={`mt-0.5 block text-sm font-semibold ${figure.tone ? '' : 'text-ink'}`} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 // ── P&L Tab ───────────────────────────────────────────────────────────────────
 
 export function ProfitLossTab({ pumpId }: { pumpId: number }) {
@@ -197,7 +178,8 @@ export function ProfitLossTab({ pumpId }: { pumpId: number }) {
           />
       </ReportFilterBar>
 
-      {error && <ErrorBox message={serverMessage(error) ?? t('controls.loadFailed')} />}
+      {error && <ErrorBox message={parseApiError(error, t('controls.loadFailed'))} />}
+      <AutoClosedNote count={data?.autoClosedShiftCount} />
 
       {showEmptySuggestion && (
         <div className="print:hidden">
@@ -255,6 +237,8 @@ export function ProfitLossTab({ pumpId }: { pumpId: number }) {
             </button>
             {showRevBreakdown && <RevenueBreakdown report={data} className="mt-3" />}
           </div>
+
+          <OperatingProfitSection report={data} />
 
           <PageSection
             title={t('pl.byFuelCaption')}
@@ -323,6 +307,7 @@ export function ProfitLossTab({ pumpId }: { pumpId: number }) {
           </div>
           {/* Revenue breakdown — always expanded in print */}
           <RevenueBreakdown report={data} className="mb-2" />
+          <OperatingProfitSection report={data} className="mb-2" />
           <DataTable
             caption={t('pl.byFuelPrintCaption')}
             captionHidden

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { inventoryApi } from '../../api/inventoryApi'
 import type { TankerDelivery } from '../../api/inventoryApi'
+import { useToastStore } from '../../store/toastStore'
 import { renderWithProviders } from '../../test/renderWithProviders'
 import { EditDeliveryModal } from './EditDeliveryModal'
 
@@ -35,6 +36,21 @@ describe('EditDeliveryModal', () => {
 
     await user.clear(screen.getByLabelText('Quantity'))
     expect(figure('Amount after this change')).toHaveTextContent('—')
+  })
+
+  it('sends a corrected bill total and warns, without blocking, when it differs from quantity × cost', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    useToastStore.setState({ toasts: [] })
+    vi.mocked(inventoryApi.updateDelivery).mockResolvedValue({ ...delivery, billTotalDiffersFromLines: true })
+    renderWithProviders(<EditDeliveryModal delivery={delivery} pumpId={6} isOwnerOrAdmin onClose={onClose} />)
+
+    await user.type(screen.getByLabelText('Bill total (whole invoice)'), '90500')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(inventoryApi.updateDelivery).toHaveBeenCalledWith(6, 3, expect.objectContaining({ billTotal: 90_500 }))
+    expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ variant: 'warning' })])
   })
 
   it('says what is wrong under the field and sends nothing', async () => {

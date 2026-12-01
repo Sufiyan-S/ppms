@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../store/authStore'
+import { canPerformAction } from '../../permissions/permissions'
 import type { BsFuelLine, BsShiftLine, NozzleReadingLine } from '../../api/balanceSheetApi'
 import { LitresText, MoneyText } from '../../components/AmountText'
 import { FUEL_BADGE, fmtLitres } from './bsFormat'
@@ -33,7 +34,7 @@ export function DiscrepancyTd({ value }: { value: number }) {
 export function FuelLineRow({ line, shiftsHref }: { line: BsFuelLine; shiftsHref?: string }) {
   const { t } = useTranslation('balancesheet')
   const { user } = useAuthStore()
-  const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  const canViewCost = canPerformAction('cost:view', user?.role)
   const badge = FUEL_BADGE[line.fuelType] ?? 'bg-surface-sunken text-ink-2'
 
   return (
@@ -49,13 +50,20 @@ export function FuelLineRow({ line, shiftsHref }: { line: BsFuelLine; shiftsHref
         )}
       </Td>
       <Td right><LitresText value={line.openingStock} /></Td>
-      <Td right>{line.deliveredLitres > 0 ? <LitresText value={line.deliveredLitres} /> : <span className="text-ink-3">—</span>}</Td>
+      <Td right>
+        {line.deliveredLitres > 0 ? <LitresText value={line.deliveredLitres} /> : <span className="text-ink-3">—</span>}
+        {(line.deliveryShortageLitres ?? 0) > 0 && (
+          <span className="block text-xs text-bad">
+            {t('fuel.deliveryShortage', { litres: fmtLitres(line.deliveryShortageLitres ?? 0) })}
+          </span>
+        )}
+      </Td>
       <Td right><LitresText value={line.soldLitres} /></Td>
       <Td right><LitresText value={line.closingStock} /></Td>
       <Td right><MoneyText value={line.sellingPrice} /><span className="text-ink-3 text-xs">/L</span></Td>
       <Td right><MoneyText value={line.expectedRevenue} /></Td>
-      {isOwnerOrAdmin && <Td right><MoneyText value={line.costOfGoods} /></Td>}
-      {isOwnerOrAdmin && <Td right><MoneyText value={line.grossProfit} tone={line.grossProfit >= 0 ? 'ok' : 'bad'} className="font-medium" /></Td>}
+      {canViewCost && <Td right><MoneyText value={line.costOfGoods} /></Td>}
+      {canViewCost && <Td right><MoneyText value={line.grossProfit} tone={line.grossProfit >= 0 ? 'ok' : 'bad'} className="font-medium" /></Td>}
       <Td right>
         {line.stockVariance === 0 ? (
           <span className="text-ink-3">—</span>
@@ -65,7 +73,7 @@ export function FuelLineRow({ line, shiftsHref }: { line: BsFuelLine; shiftsHref
           </span>
         )}
       </Td>
-      {isOwnerOrAdmin && <Td right>
+      {canViewCost && <Td right>
         {line.dipLossAmount > 0
           ? <MoneyText value={-line.dipLossAmount} showSign tone="bad" className="font-medium" />
           : <span className="text-ink-3">—</span>}

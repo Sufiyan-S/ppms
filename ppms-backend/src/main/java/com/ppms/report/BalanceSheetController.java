@@ -2,6 +2,7 @@ package com.ppms.report;
 
 import com.ppms.common.dto.PageRequests;
 import com.ppms.common.dto.PagedResponse;
+import com.ppms.user.CostVisibility;
 import com.ppms.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ import java.time.LocalDate;
  * All endpoints are scoped to a specific pump: /api/pumps/{pumpId}/balance-sheets
  *
  * Access: MANAGER, ADMIN, OWNER — operators do not have access to financial reports.
+ * Cost of goods, profit and dip money are left out for a MANAGER.
  */
 @Slf4j
 @RestController
@@ -57,7 +59,8 @@ public class BalanceSheetController {
                 request.getShiftDefinitionId(), currentUser.getId());
 
         BalanceSheetDetailResponse response = balanceSheetService.generate(pumpId, request, currentUser);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(CostVisibility.hideCostUnlessAllowed(currentUser, response, BalanceSheetDetailResponse::withoutCost));
     }
 
     /**
@@ -76,9 +79,11 @@ public class BalanceSheetController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal User currentUser) {
 
-        return ResponseEntity.ok(balanceSheetService.list(pumpId, from, to, PageRequests.of(page, size)));
+        return ResponseEntity.ok(CostVisibility.hideCostInPageUnlessAllowed(currentUser,
+                balanceSheetService.list(pumpId, from, to, PageRequests.of(page, size)), BalanceSheetSummaryResponse::withoutCost));
     }
 
     /**
@@ -94,9 +99,11 @@ public class BalanceSheetController {
     @GetMapping("/{id}")
     public ResponseEntity<BalanceSheetDetailResponse> getById(
             @PathVariable Long pumpId,
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @AuthenticationPrincipal User currentUser) {
 
-        return ResponseEntity.ok(balanceSheetService.getById(pumpId, id));
+        return ResponseEntity.ok(CostVisibility.hideCostUnlessAllowed(currentUser,
+                balanceSheetService.getById(pumpId, id), BalanceSheetDetailResponse::withoutCost));
     }
 
     /**

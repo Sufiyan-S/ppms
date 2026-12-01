@@ -36,7 +36,10 @@ export function ProductsTab({
 }) {
   const { t } = useTranslation(['ancillary', 'common'])
   const qc = useQueryClient()
-  const canSell = canPerformAction('product:record-sale', useAuthStore((state) => state.user?.role))
+  const role = useAuthStore((state) => state.user?.role)
+  const canSell = canPerformAction('product:record-sale', role)
+  const canViewCost = canPerformAction('cost:view', role)
+  const canRecordStockIn = canPerformAction('product:stock-in', role)
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
   const [filter, setFilter] = useState<ProductFilter>('all')
@@ -106,6 +109,8 @@ export function ProductsTab({
                     product={product}
                     isOwnerOrAdmin={isOwnerOrAdmin}
                     isManagerOrAbove={isManagerOrAbove}
+                    canViewCost={canViewCost}
+                    canRecordStockIn={canRecordStockIn}
                     canSell={canSell}
                     onSell={open('sell')}
                     onStockIn={open('stockIn')}
@@ -180,6 +185,7 @@ export function ProductsTab({
           pumpId={pumpId}
           product={dialog.product}
           isOwnerOrAdmin={isOwnerOrAdmin}
+          canViewCost={canViewCost}
           onClose={closeDialog}
           onUpdated={() => {
             onRefresh()

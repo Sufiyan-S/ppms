@@ -6,10 +6,14 @@ import { FormField } from '../../../components/FormField'
 import { LiveFigures } from '../../../components/LiveFigures'
 import { LitresText } from '../../../components/AmountText'
 import { FormGrid, FormGridFullRow } from '../../../components/layout/FormGrid'
+import { localDateInputValue } from '../../../utils/date'
 
 interface Props {
   date: string
   setDate: (value: string) => void
+  /** HH:mm on the delivery date; empty leaves the server's default. */
+  unloadTime: string
+  setUnloadTime: (value: string) => void
   invoice: string
   setInvoice: (value: string) => void
   tankers: Tanker[]
@@ -21,13 +25,16 @@ interface Props {
   totalEnteredQty: number
 }
 
-export function DeliveryHeaderFields({ date, setDate, invoice, setInvoice, tankers, selectedTanker, selectedTankerId, setSelectedTankerId, tankerMismatch, tankerRemaining, totalEnteredQty }: Props) {
+export function DeliveryHeaderFields({ date, setDate, unloadTime, setUnloadTime, invoice, setInvoice, tankers, selectedTanker, selectedTankerId, setSelectedTankerId, tankerMismatch, tankerRemaining, totalEnteredQty }: Props) {
   const { t } = useTranslation('inventory')
   const isOver = tankerRemaining !== null && tankerRemaining < 0
   return (
     <FormGrid>
       <FormField label={t('header.date')}>
-        <input type="date" value={date} onChange={e => setDate(e.target.value)} data-autofocus />
+        <input type="date" value={date} max={localDateInputValue()} onChange={e => setDate(e.target.value)} data-autofocus />
+      </FormField>
+      <FormField label={t('header.unloadTime')} help={t('header.unloadTimeHelp')}>
+        <input type="time" value={unloadTime} onChange={e => setUnloadTime(e.target.value)} />
       </FormField>
       <FormField label={t('header.invoice')}>
         <input type="text" value={invoice} onChange={e => setInvoice(e.target.value)} />

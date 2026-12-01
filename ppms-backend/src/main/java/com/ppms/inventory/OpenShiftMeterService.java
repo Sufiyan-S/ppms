@@ -10,6 +10,7 @@ import com.ppms.pump.UndergroundTank;
 import com.ppms.shift.MeterRollover;
 import com.ppms.shift.ShiftFuelReading;
 import com.ppms.shift.ShiftFuelReadingRepository;
+import com.ppms.shift.ShiftTestLitresService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
  * Fuel sold on shifts that are still open only leaves tank stock when the shift closes, so a dip check
  * taken meanwhile needs each such nozzle's current meter reading to know what the tank should hold.
  * Open covers AUTO_CLOSED_OVERDUE too: its closing readings are still to be entered and its sales are still in stock.
+ * Test litres poured back since the shift opened are not sold, as at the close, so they stay in the expected stock.
  */
 @Service
 @RequiredArgsConstructor
@@ -64,6 +66,11 @@ public class OpenShiftMeterService {
                                                            List<RecordDipCheckRequest.NozzleMeterReading> meterReadings) {
         List<ShiftFuelReading> openings = fuelReadingRepository.findOpenShiftReadingsByTankId(tank.getId());
         Map<Long, BigDecimal> readingByNozzleId = readingsByNozzleId(meterReadings);
+        Map<Long, BigDecimal> testLitresByNozzleId = new HashMap<>();
+        if (meterReadings != null) {
+            meterReadings.stream().filter(reading -> reading.testLitres() != null)
+                    .forEach(reading -> testLitresByNozzleId.put(reading.nozzleId(), reading.testLitres()));
+        }
 
         Set<Long> openNozzleIds = openings.stream().map(ShiftFuelReading::getNozzleId).collect(Collectors.toSet());
         if (!openNozzleIds.containsAll(readingByNozzleId.keySet())) {
@@ -105,7 +112,7 @@ public class OpenShiftMeterService {
                         "meter value of " + maxMeter.toPlainString() + ". Please verify the meter reading.");
             }
             if (meterReading.compareTo(opening.getStartReading()) < 0
-                    && !MeterRollover.canRollOverFrom(opening.getStartReading(), maxMeter)) {
+                    && !MeterRollover.canRollOver(opening.getStartReading(), meterReading, maxMeter)) {
                 throw new BusinessException(ErrorCodes.METER_READING_BELOW_SHIFT_OPENING,
                         Map.of("meterReading", meterReading.toPlainString(),
                                "nozzleNumber", nozzle.getNozzleNumber(),
@@ -113,12 +120,16 @@ public class OpenShiftMeterService {
                         "Meter reading " + meterReading.toPlainString() + " for " + label + " is below the shift's " +
                         "opening reading " + opening.getStartReading().toPlainString() + ". Please verify the meter reading.");
             }
+            BigDecimal meterLitres = MeterRollover.unitsBetween(opening.getStartReading(), meterReading, maxMeter);
+            BigDecimal testLitres = ShiftTestLitresService.validTestLitres(opening,
+                    testLitresByNozzleId.get(opening.getNozzleId()), meterLitres);
             sales.add(DipCheckNozzleReading.builder()
                     .shiftId(opening.getShiftId())
                     .nozzleId(opening.getNozzleId())
                     .openingReading(opening.getStartReading())
                     .meterReading(meterReading)
-                    .unitsSold(MeterRollover.unitsBetween(opening.getStartReading(), meterReading, maxMeter))
+                    .unitsSold(meterLitres.subtract(testLitres))
+                    .testLitres(testLitres)
                     .build());
         }
         return sales;

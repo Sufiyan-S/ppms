@@ -16,6 +16,7 @@ import { PaymentSection } from './backfill/PaymentSection'
 import { DiscrepancyReasonSection } from './backfill/DiscrepancyReasonSection'
 import { BackfillSummary } from './backfill/BackfillSummary'
 import { Section } from './close/CloseShiftFields'
+import { LargeLitresConfirmation } from './components/LargeLitresConfirmation'
 
 /** From this width the live summary sits beside the form, as on Close shift. */
 const SIDE_SUMMARY_QUERY = '(min-width: 900px)'
@@ -92,6 +93,10 @@ export default function BackfillShiftModal({ pumpId, onClose }: BackfillShiftMod
             </Section>
             {error && (
               <p role="alert" className="ui-alert ui-alert-danger">{error}</p>
+            )}
+            {form.largeLitresMessage && (
+              <LargeLitresConfirmation message={form.largeLitresMessage} isSubmitting={isPending}
+                onConfirm={form.confirmLargeLitres} />
             )}
           </div>
           {summaryBesideForm && (

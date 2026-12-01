@@ -8,6 +8,7 @@ import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
+import com.ppms.payroll.StaffAdvanceRepository;
 import com.ppms.planning.ShiftPlanningService;
 import com.ppms.pump.PumpLocation;
 import com.ppms.pump.PumpLocationRepository;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +39,7 @@ public class UserService {
     private final BusinessClock businessClock;
     private final LoginRateLimiterService loginRateLimiterService;
     private final ShiftPlanningService shiftPlanningService;
+    private final StaffAdvanceRepository staffAdvanceRepository;
 
     private static final Set<UserRole> STAFF_ROLES =
             Set.of(UserRole.OPERATOR, UserRole.MANAGER, UserRole.ADMIN, UserRole.ACCOUNTANT);
@@ -65,7 +68,7 @@ public class UserService {
     public StaffResponse createUser(CreateUserRequest request, User currentUser) {
         if (userRepository.existsByPhoneNumber(request.getPhoneNumber())) {
             throw new BusinessException(ErrorCodes.USER_PHONE_ALREADY_EXISTS, Map.of(),
-                    "A user with phone number " + request.getPhoneNumber() + " already exists");
+                    "This phone number cannot be used for a new user.");
         }
 
         assertCanAssignRole(currentUser.getRole(), request.getRole());
@@ -135,7 +138,7 @@ public class UserService {
             if (!newPhone.equals(user.getPhoneNumber())) {
                 if (userRepository.existsByPhoneNumberAndIdNot(newPhone, userId)) {
                     throw new BusinessException(ErrorCodes.PHONE_IN_USE_BY_ANOTHER_USER, Map.of(),
-                            "Phone number " + newPhone + " is already in use by another user");
+                            "This phone number cannot be used for this user.");
                 }
                 user.setPhoneNumber(newPhone);
                 signInIdentityChanged = true;
@@ -273,24 +276,36 @@ public class UserService {
             throw new BusinessException(change.unresolvedCode, params,
                     user.getFullName() + " has unresolved shift discrepancies. Resolve all pending discrepancies before " + action + " (Business Rule 30).");
         }
+        BigDecimal advanceOwed = staffAdvanceRepository.outstandingOfStaff(user.getId());
+        if (advanceOwed.signum() > 0) {
+            String owed = advanceOwed.setScale(2, RoundingMode.HALF_UP).toPlainString();
+            throw new BusinessException(change.outstandingAdvanceCode, Map.of("staffName", user.getFullName(), "amount", owed),
+                    user.getFullName() + " still owes ₹" + owed + " of cash advances. Recover it through payroll or void "
+                            + "the advances before " + action + ".");
+        }
     }
 
     private enum StaffChange {
         DEACTIVATE("deactivating", ErrorCodes.DEACTIVATE_BLOCKED_BY_OPEN_SHIFT,
-                ErrorCodes.DEACTIVATE_BLOCKED_BY_DISCREPANCY_PENDING_APPROVAL, ErrorCodes.DEACTIVATE_BLOCKED_BY_UNRESOLVED_DISCREPANCY),
+                ErrorCodes.DEACTIVATE_BLOCKED_BY_DISCREPANCY_PENDING_APPROVAL, ErrorCodes.DEACTIVATE_BLOCKED_BY_UNRESOLVED_DISCREPANCY,
+                ErrorCodes.DEACTIVATE_BLOCKED_BY_OUTSTANDING_ADVANCE),
         MOVE_PUMP("moving them to another pump", ErrorCodes.MOVE_STAFF_BLOCKED_BY_OPEN_SHIFT,
-                ErrorCodes.MOVE_STAFF_BLOCKED_BY_DISCREPANCY_PENDING_APPROVAL, ErrorCodes.MOVE_STAFF_BLOCKED_BY_UNRESOLVED_DISCREPANCY);
+                ErrorCodes.MOVE_STAFF_BLOCKED_BY_DISCREPANCY_PENDING_APPROVAL, ErrorCodes.MOVE_STAFF_BLOCKED_BY_UNRESOLVED_DISCREPANCY,
+                ErrorCodes.MOVE_STAFF_BLOCKED_BY_OUTSTANDING_ADVANCE);
 
         private final String englishAction;
         private final String openShiftCode;
         private final String pendingApprovalCode;
         private final String unresolvedCode;
+        private final String outstandingAdvanceCode;
 
-        StaffChange(String englishAction, String openShiftCode, String pendingApprovalCode, String unresolvedCode) {
+        StaffChange(String englishAction, String openShiftCode, String pendingApprovalCode, String unresolvedCode,
+                    String outstandingAdvanceCode) {
             this.englishAction = englishAction;
             this.openShiftCode = openShiftCode;
             this.pendingApprovalCode = pendingApprovalCode;
             this.unresolvedCode = unresolvedCode;
+            this.outstandingAdvanceCode = outstandingAdvanceCode;
         }
     }
 

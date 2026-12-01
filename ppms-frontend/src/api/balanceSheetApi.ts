@@ -45,8 +45,11 @@ export interface BsFuelLine {
   fuelType: string
   openingStock: number
   closingStock: number
+  /** Litres that reached the tank, as the receipt checks measured them. */
   deliveredLitres: number
   deliveredCost: number
+  /** Litres invoiced beyond what reached the tank. */
+  deliveryShortageLitres?: number
   soldLitres: number
   sellingPrice: number
   expectedRevenue: number
@@ -135,6 +138,10 @@ export interface SettlementLine {
   id: number
   paymentType: 'UPI' | 'CARD' | 'FLEET_CARD'
   amountReceived: number
+  grossAmount: number
+  mdrAmount: number
+  gstOnMdrAmount: number
+  netAmount: number
   notes: string | null
   recordedByUserName: string
   createdAt: string
@@ -147,7 +154,21 @@ export interface SettlementSummary {
   walletUpiPending: number
   walletCardPending: number
   walletFleetCardPending: number
+  /** MDR plus GST on MDR of the settlements recorded on the date. */
+  bankChargesOnDate: number
+  /** Chargebacks and refunds the bank took on the date. */
+  chargebacksOnDate: number
+  chargebackLines: ChargebackLine[]
   settlementsOnDate: SettlementLine[]
+}
+
+export interface ChargebackLine {
+  id: number
+  kind: 'CHARGEBACK' | 'REFUND'
+  paymentType: string
+  amount: number
+  reference: string | null
+  reason: string
 }
 
 export interface BalanceSheetDetail {
@@ -178,10 +199,18 @@ export interface BalanceSheetDetail {
   totalGrossProfit: number
   /** Net Dip P/L: negative = net loss, positive = net gain. Includes DIP_CHECK + MAINTENANCE_REMOVAL. */
   totalDipNetAmount: number
-  /** Net profit = fuel gross profit + dip net + ancillary product gross profit (DAY only) − approved expenses (DAY only). */
+  /** MDR plus GST on MDR deducted by the bank from settlements recorded on the date. */
+  totalBankChargesAmount: number
+  /** Chargebacks and refunds taken on the date; subtracted in net profit. */
+  totalChargebacksAmount: number
+  /** Net profit = fuel gross profit + dip net + ancillary product gross profit (DAY only) − approved expenses (DAY only) − bank charges. */
   totalNetProfit: number
   /** True when the dip, product or expense lines below no longer add up to the totals saved at generation. */
   linesChangedSinceGenerated: boolean
+  /** Live line items minus the total saved at generation; null on responses from before this was sent. */
+  dipNetChangeSinceGenerated?: number | null
+  productSalesProfitChangeSinceGenerated?: number | null
+  expensesChangeSinceGenerated?: number | null
   fuelLines: BsFuelLine[]
   shiftLines: BsShiftLine[]
   meterAmendments: MeterAmendmentLine[]

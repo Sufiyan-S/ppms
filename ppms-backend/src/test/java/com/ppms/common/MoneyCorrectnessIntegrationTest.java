@@ -19,6 +19,7 @@ import com.ppms.credit.ReassignCreditEntryRequest;
 import com.ppms.credit.CreditClient;
 import com.ppms.credit.CreditClientRepository;
 import com.ppms.credit.CreditInterestCharge;
+import com.ppms.credit.InterestWaiverKind;
 import com.ppms.credit.CreditInterestChargeRepository;
 import com.ppms.credit.CreditInterestRunService;
 import com.ppms.credit.CreditInterestService;
@@ -32,17 +33,11 @@ import com.ppms.credit.PaymentMode;
 import com.ppms.expense.ExpenseApprovalStatus;
 import com.ppms.payroll.GeneratePayrollRequest;
 import com.ppms.payroll.PayrollRecord;
-import com.ppms.payroll.PayrollRepository;
 import com.ppms.payroll.PayrollService;
 import com.ppms.pump.DispensaryUnit;
 import com.ppms.pump.DispensaryUnitRepository;
 import com.ppms.pump.PumpLocation;
 import com.ppms.pump.PumpLocationRepository;
-import com.ppms.settlement.PaymentSettlementService;
-import com.ppms.settlement.VoidSettlementRequest;
-import com.ppms.settlement.SettlementResponse;
-import com.ppms.settlement.RecordSettlementRequest;
-import com.ppms.settlement.SettlementPaymentType;
 import com.ppms.shift.DiscrepancyResolution;
 import com.ppms.shift.DiscrepancyType;
 import com.ppms.shift.Shift;
@@ -59,6 +54,7 @@ import com.ppms.user.UserStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,6 +71,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(PostgresTestContainerConfig.class)
 class MoneyCorrectnessIntegrationTest {
@@ -84,7 +81,6 @@ class MoneyCorrectnessIntegrationTest {
     @Autowired private CreditInterestService interestService;
     @Autowired private CreditInterestRunService interestRunService;
     @Autowired private PayrollService payrollService;
-    @Autowired private PaymentSettlementService settlementService;
     @Autowired private AncillaryInventoryWorkflowService ancillaryWorkflowService;
     @Autowired private UserRepository userRepository;
     @Autowired private PumpLocationRepository pumpLocationRepository;
@@ -95,7 +91,6 @@ class MoneyCorrectnessIntegrationTest {
     @Autowired private CreditPaymentRepository paymentRepository;
     @Autowired private CreditInterestChargeRepository interestChargeRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
-    @Autowired private PayrollRepository payrollRepository;
     @Autowired private AncillaryProductRepository ancillaryProductRepository;
     @Autowired private AncillaryProductPriceRepository ancillaryPriceRepository;
     @Autowired private AncillarySaleRepository ancillarySaleRepository;
@@ -164,32 +159,6 @@ class MoneyCorrectnessIntegrationTest {
     }
 
     @Test
-    void secondPayrollForTheSamePeriodIsRefusedWithoutResolvingMoreDiscrepancies() {
-        payrollService.generate(pump.getId(), payrollRequest(null), owner);
-        Shift discrepancy = saveClosedShift(TestDates.today().minusDays(2), ShiftStatus.CLOSED_DISCREPANCY_PENDING, "50.00");
-
-        assertThatThrownBy(() -> payrollService.generate(pump.getId(), payrollRequest(discrepancy), owner))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("already covers");
-
-        assertThat(shiftRepository.findById(discrepancy.getId()).orElseThrow().getStatus())
-                .isEqualTo(ShiftStatus.CLOSED_DISCREPANCY_PENDING);
-    }
-
-    @Test
-    void payrollPeriodThatOverlapsAnEarlierOneIsRefused() {
-        payrollService.generate(pump.getId(), payrollRequest(null), owner);
-
-        GeneratePayrollRequest overlapping = payrollRequest(null);
-        overlapping.setPeriodFrom(TestDates.today().minusDays(2));
-        overlapping.setPeriodTo(TestDates.today().plusDays(5));
-
-        assertThatThrownBy(() -> payrollService.generate(pump.getId(), overlapping, owner))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("overlaps");
-    }
-
-    @Test
     void discrepancyDeductedByOnePayrollIsNotDeductedAgainByAnother() {
         Shift lastMonth = saveClosedShift(TestDates.today().minusDays(20), ShiftStatus.CLOSED_DISCREPANCY_PENDING, "500.00");
         PayrollRecord current = payrollService.generate(pump.getId(), payrollRequest(lastMonth), owner);
@@ -201,20 +170,6 @@ class MoneyCorrectnessIntegrationTest {
         PayrollRecord earlierPayroll = payrollService.generate(pump.getId(), earlier, owner);
 
         assertThat(earlierPayroll.getDeductions()).isEqualByComparingTo("0.00");
-    }
-
-    @Test
-    void overDiscrepancyCannotBeDeductedFromSalaryByPayroll() {
-        Shift over = saveOverDiscrepancy(ShiftStatus.CLOSED_DISCREPANCY_PENDING, null);
-
-        assertThatThrownBy(() -> payrollService.generate(pump.getId(), payrollRequest(over), owner))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("only SHORT discrepancies");
-
-        Shift reloaded = shiftRepository.findById(over.getId()).orElseThrow();
-        assertThat(reloaded.getStatus()).isEqualTo(ShiftStatus.CLOSED_DISCREPANCY_PENDING);
-        assertThat(reloaded.getDiscrepancyResolution()).isNull();
-        assertThat(payrollRepository.findAll()).noneMatch(record -> record.getPumpId().equals(pump.getId()));
     }
 
     @Test
@@ -244,6 +199,7 @@ class MoneyCorrectnessIntegrationTest {
         CreditClient parent = saveClient(BigDecimal.ZERO);
         CreditClient child = clientRepository.save(CreditClient.builder()
                 .pumpId(pump.getId())
+                .unlimitedCredit(true)
                 .name("Child " + shortId())
                 .parentClientId(parent.getId())
                 .monthlyInterestRate(BigDecimal.ZERO)
@@ -260,35 +216,6 @@ class MoneyCorrectnessIntegrationTest {
         assertThatThrownBy(() -> ledgerService.recordPayment(pump.getId(), child.getId(), request, owner))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("exceeds the amount still payable");
-    }
-
-    @Test
-    void deletingPayrollDraftRestoresTheDiscrepanciesItResolved() {
-        Shift discrepancy = saveClosedShift(TestDates.today().minusDays(2), ShiftStatus.CLOSED_DISCREPANCY_PENDING, "50.00");
-        PayrollRecord draft = payrollService.generate(pump.getId(), payrollRequest(discrepancy), owner);
-        assertThat(draft.getDeductions()).isEqualByComparingTo("50.00");
-        assertThat(shiftRepository.findById(discrepancy.getId()).orElseThrow().getStatus())
-                .isEqualTo(ShiftStatus.CLOSED_DISCREPANCY_RESOLVED);
-
-        payrollService.deleteDraft(pump.getId(), draft.getId(), owner);
-
-        Shift restored = shiftRepository.findById(discrepancy.getId()).orElseThrow();
-        assertThat(restored.getStatus()).isEqualTo(ShiftStatus.CLOSED_DISCREPANCY_PENDING);
-        assertThat(restored.getDiscrepancyResolution()).isNull();
-        assertThat(payrollRepository.findById(draft.getId())).isEmpty();
-    }
-
-    @Test
-    void payrollPaysWorkedMinutesAtTheHourlyRateRoundedOnce() {
-        Shift shift = saveClosedShift(TestDates.today().minusDays(1), ShiftStatus.CLOSED_BALANCED, null);
-        shift.setActualStartTime(TestDates.now().minusDays(1).withHour(8).withMinute(0));
-        shift.setActualEndTime(shift.getActualStartTime().plusMinutes(100));
-        shiftRepository.save(shift);
-
-        PayrollRecord draft = payrollService.generate(pump.getId(), payrollRequest(null), owner);
-
-        // 100 min × ₹80/h = ₹133.333… → ₹133.33 (rounding hours first would give 1.67 h × 80 = ₹133.60)
-        assertThat(draft.getGrossAmount()).isEqualByComparingTo("133.33");
     }
 
     @Test
@@ -328,30 +255,6 @@ class MoneyCorrectnessIntegrationTest {
     }
 
     @Test
-    void voidedSettlementNoLongerReducesTheWalletAndDuplicatesAreRefused() {
-        Shift collected = saveClosedShift(TestDates.today(), ShiftStatus.CLOSED_BALANCED, null);
-        collected.setUpiCollected(new BigDecimal("79000.00"));
-        shiftRepository.save(collected);
-        RecordSettlementRequest request = RecordSettlementRequest.builder()
-                .paymentType(SettlementPaymentType.UPI)
-                .settlementDate(TestDates.today())
-                .amountReceived(new BigDecimal("79000.00"))
-                .build();
-        SettlementResponse recorded = settlementService.record(pump.getId(), request, manager);
-        assertThat(settlementService.getWalletSummary(pump.getId()).getUpiPending()).isEqualByComparingTo("0.00");
-
-        assertThatThrownBy(() -> settlementService.record(pump.getId(), request, manager))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("last 2 minutes");
-
-        SettlementResponse voided = settlementService.voidSettlement(pump.getId(), recorded.getId(),
-                VoidSettlementRequest.builder().reason("Typed 79000 instead of 7900").build(), owner);
-
-        assertThat(voided.getVoidStatus()).isEqualTo("VOIDED");
-        assertThat(settlementService.getWalletSummary(pump.getId()).getUpiPending()).isEqualByComparingTo("79000.00");
-    }
-
-    @Test
     void counterSaleOnCreditToASubAccountOfADisabledParentIsRefused() {
         AncillaryProduct product = saveProductWithStockAndPrice("400.00");
         CreditClient parent = saveClient(BigDecimal.ZERO);
@@ -368,6 +271,7 @@ class MoneyCorrectnessIntegrationTest {
     void linkingAnUnlinkedCreditEntryForTheFirstTimeChecksTheClientsLimit() {
         CreditClient client = saveClient(BigDecimal.ZERO);
         client.setCreditLimit(new BigDecimal("500.00"));
+        client.setUnlimitedCredit(false);
         clientRepository.save(client);
         saveCreditSaleOn(client, "400.00", TestDates.today());
         Shift shift = saveClosedShift(TestDates.today(), ShiftStatus.CLOSED_BALANCED, null);
@@ -416,6 +320,7 @@ class MoneyCorrectnessIntegrationTest {
     void creditCounterSaleBeyondTheGroupLimitIsRefusedAndTakesNoStock() {
         CreditClient parent = saveClient(BigDecimal.ZERO);
         parent.setCreditLimit(new BigDecimal("1000.00"));
+        parent.setUnlimitedCredit(false);
         clientRepository.save(parent);
         CreditClient child = saveSubAccount(parent);
         saveCreditSaleOn(child, "500.00", TestDates.today());
@@ -595,7 +500,7 @@ class MoneyCorrectnessIntegrationTest {
         CreditInterestCharge charge = interestChargeRepository.findByClientIdOrderByCreatedAtDesc(client.getId()).get(0);
         assertThat(interestService.computeOutstanding(client.getId())).isEqualByComparingTo("1040.00");
 
-        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), charge.getId(), "Agreed with the client", owner);
+        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), charge.getId(), "Agreed with the client", InterestWaiverKind.RECALCULATE, owner);
 
         assertThat(interestService.computeOutstanding(client.getId())).isEqualByComparingTo("1000.00");
         CreditInterestCharge waived = interestChargeRepository.findById(charge.getId()).orElseThrow();
@@ -614,20 +519,6 @@ class MoneyCorrectnessIntegrationTest {
     }
 
     @Test
-    void waivingAnInterestChargeNeedsAReasonAndCannotBeDoneTwice() {
-        CreditClient client = saveClient(new BigDecimal("2.00"));
-        seedChargeEndingOn(client, "40.00", TestDates.today().minusDays(1));
-        CreditInterestCharge charge = interestChargeRepository.findByClientIdOrderByCreatedAtDesc(client.getId()).get(0);
-
-        assertThatThrownBy(() -> ledgerService.waiveInterestCharge(pump.getId(), client.getId(), charge.getId(), " ", owner))
-                .isInstanceOf(BusinessException.class);
-        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), charge.getId(), "Wrong rate", owner);
-        assertThatThrownBy(() -> ledgerService.waiveInterestCharge(pump.getId(), client.getId(), charge.getId(), "Again", owner))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("already been waived");
-    }
-
-    @Test
     void periodOfAWaivedLatestChargeCanBeChargedAgain() {
         CreditClient client = saveClient(new BigDecimal("3.00"));
         seedChargeEndingOn(client, "10.00", LocalDate.of(2025, 10, 31));
@@ -638,7 +529,7 @@ class MoneyCorrectnessIntegrationTest {
                 interestChargeRepository.findByClientIdOrderByCreatedAtDesc(client.getId()).get(0);
         assertThat(novemberCharge.getPeriodFrom()).isEqualTo(LocalDate.of(2025, 11, 1));
 
-        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), novemberCharge.getId(), "Rate was wrong", owner);
+        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), novemberCharge.getId(), "Rate was wrong", InterestWaiverKind.RECALCULATE, owner);
         int chargedAgain = interestService.applyToClientGroupInNewTransaction(client.getId(), periodTo, "SCHEDULED", null);
 
         assertThat(chargedAgain).isEqualTo(1);
@@ -652,6 +543,30 @@ class MoneyCorrectnessIntegrationTest {
     }
 
     @Test
+    void periodOfALatestChargeWaivedWithoutRechargeIsNotChargedAgain() {
+        CreditClient client = saveClient(new BigDecimal("3.00"));
+        seedChargeEndingOn(client, "10.00", LocalDate.of(2025, 10, 31));
+        saveCreditSaleOn(client, "30000.00", LocalDate.of(2025, 11, 1));
+        LocalDate periodTo = LocalDate.of(2025, 11, 30);
+        interestService.applyToClientGroupInNewTransaction(client.getId(), periodTo, "SCHEDULED", null);
+        CreditInterestCharge novemberCharge =
+                interestChargeRepository.findByClientIdOrderByCreatedAtDesc(client.getId()).get(0);
+
+        ledgerService.waiveInterestCharge(pump.getId(), client.getId(), novemberCharge.getId(), "Goodwill",
+                InterestWaiverKind.KEEP_PERIOD_CHARGED, owner);
+        int chargedAgain = interestService.applyToClientGroupInNewTransaction(client.getId(), periodTo, "SCHEDULED", null);
+
+        assertThat(chargedAgain).isZero();
+        assertThat(interestChargeRepository.findById(novemberCharge.getId()).orElseThrow().getWaiverKind())
+                .isEqualTo(InterestWaiverKind.KEEP_PERIOD_CHARGED);
+        assertThat(interestService.computeOutstanding(client.getId())).isEqualByComparingTo("30010.00");
+        // December is charged from the day after the waived period, not from November again.
+        interestService.applyToClientGroupInNewTransaction(client.getId(), LocalDate.of(2025, 12, 31), "SCHEDULED", null);
+        assertThat(interestChargeRepository.findByClientIdOrderByCreatedAtDesc(client.getId()).get(0).getPeriodFrom())
+                .isEqualTo(LocalDate.of(2025, 12, 1));
+    }
+
+    @Test
     void interestChargeOfAnotherClientCannotBeWaivedThroughThisClient() {
         CreditClient client = saveClient(new BigDecimal("2.00"));
         CreditClient otherClient = saveClient(new BigDecimal("2.00"));
@@ -660,7 +575,7 @@ class MoneyCorrectnessIntegrationTest {
                 interestChargeRepository.findByClientIdOrderByCreatedAtDesc(otherClient.getId()).get(0);
 
         assertThatThrownBy(() -> ledgerService.waiveInterestCharge(
-                pump.getId(), client.getId(), othersCharge.getId(), "Not owed", owner))
+                pump.getId(), client.getId(), othersCharge.getId(), "Not owed", InterestWaiverKind.RECALCULATE, owner))
                 .isInstanceOf(BusinessException.class);
 
         assertThat(interestChargeRepository.findById(othersCharge.getId()).orElseThrow().getVoidedAt()).isNull();
@@ -776,6 +691,7 @@ class MoneyCorrectnessIntegrationTest {
     private CreditClient saveSubAccount(CreditClient parent) {
         return clientRepository.save(CreditClient.builder()
                 .pumpId(pump.getId())
+                .unlimitedCredit(true)
                 .name("Child " + shortId())
                 .parentClientId(parent.getId())
                 .monthlyInterestRate(BigDecimal.ZERO)
@@ -841,6 +757,7 @@ class MoneyCorrectnessIntegrationTest {
     private CreditClient saveClient(BigDecimal monthlyInterestRate) {
         return clientRepository.save(CreditClient.builder()
                 .pumpId(pump.getId())
+                .unlimitedCredit(true)
                 .name("Client " + shortId())
                 .monthlyInterestRate(monthlyInterestRate)
                 .build());

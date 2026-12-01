@@ -1,5 +1,9 @@
 package com.ppms.shift;
 
+import com.ppms.fleet.PendingVehicleUsage;
+import com.ppms.fleet.VehicleCreditCheck;
+import com.ppms.fleet.VehicleCreditDecision;
+import com.ppms.fleet.VehicleCreditInput;
 import com.ppms.cash.CashEvent;
 import com.ppms.cash.CashEventRepository;
 import com.ppms.cash.CashEventType;
@@ -8,8 +12,11 @@ import com.ppms.common.exception.EntityType;
 import com.ppms.common.exception.ErrorCodes;
 import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
+import com.ppms.credit.CloseCreditOverride;
 import com.ppms.credit.CreditAccountPolicyService;
 import com.ppms.credit.CreditClient;
+import com.ppms.credit.CreditInterestService;
+import com.ppms.dayclose.ClosedDayGuard;
 import com.ppms.fuel.FuelType;
 import com.ppms.fuel.GlobalFuelPriceRepository;
 import com.ppms.invoice.InvoicedSaleGuard;
@@ -17,8 +24,11 @@ import com.ppms.pump.CurrentShiftWindow;
 import com.ppms.pump.DispensaryUnit;
 import com.ppms.pump.Nozzle;
 import com.ppms.pump.NozzleStatus;
+import com.ppms.pump.PumpLocation;
+import com.ppms.pump.PumpLocationRepository;
 import com.ppms.pump.PumpShiftDefinitionService;
 import com.ppms.pump.TankStatus;
+import com.ppms.pump.UndergroundTank;
 import com.ppms.pump.UndergroundTankRepository;
 import com.ppms.user.User;
 import com.ppms.user.UserGender;
@@ -37,6 +47,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,10 +76,20 @@ public class ShiftLifecycleSupportService {
     private final UserRepository userRepository;
     private final BusinessClock businessClock;
     private final InvoicedSaleGuard invoicedSaleGuard;
+    private final VehicleCreditCheck vehicleCreditCheck;
+    private final ClosedDayGuard closedDayGuard;
+    private final PumpLocationRepository pumpLocationRepository;
+    private final ShiftPriceSegmentService priceSegmentService;
+    private final CreditInterestService creditInterestService;
+    private final ShiftOperatorRepository shiftOperatorRepository;
 
+    /**
+     * The pump's active operator, with their user row locked until the transaction ends, so two requests cannot both
+     * see them free and put them on two shifts at once.
+     */
     public User findOperatorForPump(Long operatorId, Long pumpId) {
-        User operator = userRepository.findById(operatorId)
-                .filter(user -> user.getRole() == UserRole.OPERATOR && pumpId.equals(user.getAssignedPumpId()))
+        User operator = userRepository.findByIdForUpdate(operatorId)
+                .filter(user -> isOperatorOfPump(user, pumpId))
                 .orElseThrow(() -> new ResourceNotFoundException(EntityType.OPERATOR, "Operator not found"));
         if (operator.getStatus() != UserStatus.ACTIVE) {
             throw new BusinessException(ErrorCodes.OPERATOR_INACTIVE, Map.of("operatorName", operator.getFullName()),
@@ -77,31 +98,73 @@ public class ShiftLifecycleSupportService {
         return operator;
     }
 
+    /** An operator of the pump, active or not: a historical shift may name someone who has since left. */
+    public User findOperatorOfPumpIncludingInactive(Long operatorId, Long pumpId) {
+        return userRepository.findById(operatorId)
+                .filter(user -> isOperatorOfPump(user, pumpId))
+                .orElseThrow(() -> new ResourceNotFoundException(EntityType.OPERATOR, "Operator not found"));
+    }
+
+    private static boolean isOperatorOfPump(User user, Long pumpId) {
+        return user.getRole() == UserRole.OPERATOR && pumpId.equals(user.getAssignedPumpId());
+    }
+
     /**
      * Validates that a shift can be opened for the given nozzles on the given DU.
      *
      * Checks (in order):
-     * 1. Pump is not closed today
-     * 2. All nozzles belong to the specified DU
-     * 3. Per nozzle: calibration not overdue, status ACTIVE, not already on an open shift
-     * 4. Per nozzle: fuel price set, tank mapped and active
-     * 5. Operator does not already have an open shift
+     * 1. All nozzles belong to the specified DU
+     * 2. Per nozzle: calibration not overdue, status ACTIVE, not already on an open shift
+     * 3. Per nozzle: fuel price set, tank mapped and active
+     * 4. Operator does not already have an open shift, nor works another operator's shift
+     * 5. Pump is not closed on the shift's business date
      * 6. Night-shift consent for female operators
      *
-     * Returns the matching shift definition and the business date of the shift.
+     * Returns the chosen or suggested shift window and the business date of the shift.
      */
-    public CurrentShiftWindow validateShiftCanOpen(DispensaryUnit du, List<Nozzle> nozzles, User operator) {
-        Long pumpId = du.getPumpId();
+    public CurrentShiftWindow validateShiftCanOpen(DispensaryUnit du, List<Nozzle> nozzles, User operator,
+                                                   OpenShiftRequest request) {
+        requireNozzlesCanStart(du, nozzles);
 
-        pumpClosureRepository.findByPumpIdAndClosureDate(pumpId, businessClock.today())
+        shiftRepository.findOpenShiftByOperator(operator.getId()).map(Shift::getId)
+                .or(() -> shiftOperatorRepository.findByOperatorIdAndLeftAtIsNull(operator.getId()).map(ShiftOperator::getShiftId))
+                .ifPresent(existingShiftId -> {
+                    throw new BusinessException(ErrorCodes.OPERATOR_SHIFT_ALREADY_OPEN,
+                            Map.of("operatorName", operator.getFullName(), "shiftId", existingShiftId),
+                            operator.getFullName() + " already has an open shift (ID " + existingShiftId + ").");
+                });
+
+        CurrentShiftWindow window = shiftDefinitionService.windowForOpening(du.getPumpId(), request.getShiftDefinitionId(),
+                request.getShiftDate());
+        rejectClosedPump(du.getPumpId(), window.shiftDate());
+        rejectNightShiftWithoutConsent(window.definition().isNightShift(), operator);
+        return window;
+    }
+
+    /**
+     * The checks a shift on these nozzles needs however it starts, opened or taken over: the pump is not closed and
+     * its day not closed on the shift's date, and every nozzle can sell.
+     */
+    public void requireShiftCanStart(DispensaryUnit du, List<Nozzle> nozzles, LocalDate shiftDate) {
+        rejectClosedPump(du.getPumpId(), shiftDate);
+        closedDayGuard.requireOpen(du.getPumpId(), shiftDate);
+        requireNozzlesCanStart(du, nozzles);
+    }
+
+    private void rejectClosedPump(Long pumpId, LocalDate shiftDate) {
+        pumpClosureRepository.findByPumpIdAndClosureDate(pumpId, shiftDate)
                 .ifPresent(closure -> {
                     throw new BusinessException(ErrorCodes.PUMP_CLOSED_TODAY,
                             Map.of("closureDate", closure.getClosureDate().toString(),
                                    "reason", String.valueOf(closure.getReason())),
-                            "This pump is closed today (" + closure.getClosureDate() + "): " + closure.getReason() +
+                            "This pump is closed on " + closure.getClosureDate() + ": " + closure.getReason() +
                             ". Remove the closure record in Setup → Closures if operations have resumed.");
                 });
+    }
 
+    /** Per nozzle: on the DU, calibrated, active, on no open shift, priced, and mapped to an active tank. */
+    private void requireNozzlesCanStart(DispensaryUnit du, List<Nozzle> nozzles) {
+        Long pumpId = du.getPumpId();
         for (Nozzle nozzle : nozzles) {
             if (!nozzle.getDuId().equals(du.getId())) {
                 throw new BusinessException(ErrorCodes.NOZZLE_NOT_IN_DU,
@@ -149,16 +212,6 @@ public class ShiftLifecycleSupportService {
                 }
             });
         }
-
-        shiftRepository.findOpenShiftByOperator(operator.getId()).ifPresent(existing -> {
-            throw new BusinessException(ErrorCodes.OPERATOR_SHIFT_ALREADY_OPEN,
-                    Map.of("operatorName", operator.getFullName(), "shiftId", existing.getId()),
-                    operator.getFullName() + " already has an open shift (ID " + existing.getId() + ").");
-        });
-
-        CurrentShiftWindow window = shiftDefinitionService.detectCurrentShift(pumpId);
-        rejectNightShiftWithoutConsent(window.definition().isNightShift(), operator);
-        return window;
     }
 
     public void rejectExpiredCalibration(Nozzle nozzle) {
@@ -186,9 +239,11 @@ public class ShiftLifecycleSupportService {
     }
 
     /**
-     * Creates one ShiftFuelReading per nozzle using each nozzle's stored lastReading as the start reading.
+     * Creates one ShiftFuelReading per nozzle using each nozzle's stored lastReading as the start reading. The pump row
+     * is locked before the prices are read, so a concurrent price change either splits this shift or comes after it.
      */
     public void createOpeningReadings(Long shiftId, Long pumpId, List<Nozzle> nozzles) {
+        pumpLocationRepository.findByIdForUpdate(pumpId);
         List<ShiftFuelReading> readings = nozzles.stream()
                 .map(nozzle -> ShiftFuelReading.builder()
                         .shiftId(shiftId)
@@ -203,12 +258,16 @@ public class ShiftLifecycleSupportService {
     }
 
     /**
-     * Processes end readings for all nozzles in the shift.
+     * Processes end readings for all nozzles in the shift. Litres are priced per price segment when the price changed
+     * while the shift was open. A difference between collected and due within the pump's rounding tolerance closes
+     * the shift balanced and is kept as a rounding adjustment instead of a discrepancy.
      *
      * @param maxMeterByNozzleId maps nozzleId → its maxMeterValue for rollover detection
+     * @param cashDropped        confirmed drops already in the safe, collected on top of the cash in the bag
      */
-    public ClosingSummary processClosingReadings(Long shiftId, Map<Long, BigDecimal> maxMeterByNozzleId,
-                                                  CloseShiftRequest request, List<ShiftFuelReading> readings) {
+    public ClosingSummary processClosingReadings(Long pumpId, Map<Long, BigDecimal> maxMeterByNozzleId,
+                                                  CloseShiftRequest request, BigDecimal cashDropped,
+                                                  List<ShiftFuelReading> readings) {
         rejectDuplicateNozzles(request.getFuelReadings().stream()
                 .map(CloseShiftRequest.OutletEndReadingRequest::nozzleId)
                 .toList());
@@ -216,7 +275,12 @@ public class ShiftLifecycleSupportService {
                 .collect(Collectors.toMap(
                         CloseShiftRequest.OutletEndReadingRequest::nozzleId,
                         CloseShiftRequest.OutletEndReadingRequest::endReading));
+        Map<Long, BigDecimal> testLitresByNozzleId = new HashMap<>();
+        request.getFuelReadings().stream()
+                .filter(reading -> reading.testLitres() != null)
+                .forEach(reading -> testLitresByNozzleId.put(reading.nozzleId(), reading.testLitres()));
 
+        Map<Long, List<ShiftReadingPriceSegment>> segmentsByReading = priceSegmentService.segmentsByReading(readings);
         BigDecimal totalDue = ZERO;
         for (ShiftFuelReading reading : readings) {
             if (!endReadingByNozzleId.containsKey(reading.getNozzleId())) {
@@ -242,7 +306,7 @@ public class ShiftLifecycleSupportService {
             }
 
             if (endReading.compareTo(reading.getStartReading()) < 0
-                    && !MeterRollover.canRollOverFrom(reading.getStartReading(), maxMeter)) {
+                    && !MeterRollover.canRollOver(reading.getStartReading(), endReading, maxMeter)) {
                 throw new BusinessException(ErrorCodes.CLOSING_READING_BELOW_OPENING,
                         Map.of("closingReading", endReading.toPlainString(),
                                 "openingReading", reading.getStartReading().toPlainString(),
@@ -252,39 +316,84 @@ public class ShiftLifecycleSupportService {
                         " nozzle. Please verify the meter reading.");
             }
 
-            BigDecimal unitsSold = MeterRollover.unitsBetween(reading.getStartReading(), endReading, maxMeter);
+            BigDecimal meterLitres = MeterRollover.unitsBetween(reading.getStartReading(), endReading, maxMeter);
+            BigDecimal testLitres = ShiftTestLitresService.validTestLitres(reading,
+                    testLitresByNozzleId.getOrDefault(reading.getNozzleId(), reading.getTestLitres()), meterLitres);
+            BigDecimal unitsSold = meterLitres.subtract(testLitres);
+            List<ShiftReadingPriceSegment> segments = segmentsByReading.get(reading.getId());
+            BigDecimal salesAmount = segments == null
+                    ? unitsSold.multiply(reading.getPriceSnapshot())
+                    : priceSegmentService.priceBySegments(reading, segments, endReading, maxMeter, testLitres);
             reading.setEndReading(endReading);
+            reading.setTestLitres(testLitres);
             reading.setUnitsSold(unitsSold);
-            totalDue = totalDue.add(unitsSold.multiply(reading.getPriceSnapshot()));
+            reading.setSalesAmount(salesAmount);
+            totalDue = totalDue.add(salesAmount);
         }
         fuelReadingRepository.saveAll(readings);
 
-        BigDecimal roundedTotalDue = totalDue.setScale(2, RoundingMode.HALF_UP);
         BigDecimal totalCollected = request.getCashCollected()
+                .add(cashDropped)
                 .add(request.getUpiCollected())
                 .add(request.getCardCollected())
                 .add(request.getFleetCardCollected())
-                .add(request.getCreditTotal())
-                .setScale(2, RoundingMode.HALF_UP);
+                .add(request.getCreditTotal());
+        return summariseCollections(pumpId, totalDue, totalCollected);
+    }
 
-        BigDecimal discrepancyAmount = totalCollected.subtract(roundedTotalDue).abs().setScale(2, RoundingMode.HALF_UP);
-        DiscrepancyType discrepancyType = null;
-        ShiftStatus newStatus = ShiftStatus.CLOSED_BALANCED;
-        if (totalCollected.compareTo(roundedTotalDue) < 0) {
-            discrepancyType = DiscrepancyType.SHORT;
-            newStatus = ShiftStatus.CLOSED_DISCREPANCY_PENDING;
-        } else if (totalCollected.compareTo(roundedTotalDue) > 0) {
-            discrepancyType = DiscrepancyType.OVER;
-            newStatus = ShiftStatus.CLOSED_DISCREPANCY_PENDING;
-        }
-
-        return ClosingSummary.builder()
+    /**
+     * Compares what was collected with what was due. A difference within the pump's rounding tolerance closes the
+     * shift balanced and is kept as a rounding adjustment instead of a discrepancy.
+     */
+    public ClosingSummary summariseCollections(Long pumpId, BigDecimal totalDue, BigDecimal collected) {
+        BigDecimal roundedTotalDue = totalDue.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalCollected = collected.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal difference = totalCollected.subtract(roundedTotalDue).setScale(2, RoundingMode.HALF_UP);
+        ClosingSummary.ClosingSummaryBuilder summary = ClosingSummary.builder()
                 .totalDue(roundedTotalDue)
-                .totalCollected(totalCollected)
-                .discrepancyAmount(discrepancyAmount)
-                .discrepancyType(discrepancyType)
-                .status(newStatus)
+                .totalCollected(totalCollected);
+        if (difference.signum() == 0 || difference.abs().compareTo(roundingToleranceOf(pumpId)) <= 0) {
+            return summary
+                    .discrepancyAmount(ZERO.setScale(2))
+                    .roundingAdjustment(difference.signum() == 0 ? null : difference)
+                    .status(ShiftStatus.CLOSED_BALANCED)
+                    .build();
+        }
+        return summary
+                .discrepancyAmount(difference.abs())
+                .discrepancyType(difference.signum() < 0 ? DiscrepancyType.SHORT : DiscrepancyType.OVER)
+                .status(ShiftStatus.CLOSED_DISCREPANCY_PENDING)
                 .build();
+    }
+
+    /**
+     * One nozzle dispensing more than its whole tank holds in a single shift is almost always a mistyped reading or a
+     * false rollover, so such litres are saved only once the user confirms them.
+     */
+    public void requireConfirmationForLitresAboveTankCapacity(List<ShiftFuelReading> readings, boolean confirmed) {
+        if (confirmed) {
+            return;
+        }
+        Map<Long, UndergroundTank> tankById = tankRepository.findAllById(readings.stream()
+                        .map(ShiftFuelReading::getTankId).filter(Objects::nonNull).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(UndergroundTank::getId, tank -> tank));
+        for (ShiftFuelReading reading : readings) {
+            UndergroundTank tank = reading.getTankId() != null ? tankById.get(reading.getTankId()) : null;
+            BigDecimal meterLitres = reading.meterLitres();
+            if (tank == null || tank.getCapacity() == null || meterLitres == null
+                    || meterLitres.compareTo(tank.getCapacity()) <= 0) {
+                continue;
+            }
+            throw new BusinessException(ErrorCodes.SHIFT_LITRES_ABOVE_TANK_CAPACITY,
+                    Map.of("fuelTypeCode", reading.getFuelType().name(),
+                            "meterLitres", meterLitres.setScale(3, RoundingMode.HALF_UP).toPlainString(),
+                            "tankName", tank.getTankIdentifier(),
+                            "capacity", tank.getCapacity().setScale(0, RoundingMode.HALF_UP).toPlainString()),
+                    "The " + reading.getFuelType() + " nozzle shows " + meterLitres.setScale(3, RoundingMode.HALF_UP)
+                            + " L dispensed in one shift, more than tank '" + tank.getTankIdentifier() + "' holds ("
+                            + tank.getCapacity().setScale(0, RoundingMode.HALF_UP) + " L). Check the readings; if they are"
+                            + " right, confirm to save them.");
+        }
     }
 
     public List<CloseShiftRequest.CreditEntryRequest> validateCloseCreditEntries(Long shiftId, BigDecimal creditTotal,
@@ -333,11 +442,12 @@ public class ShiftLifecycleSupportService {
         return safeEntries;
     }
 
-    public void voidReplacedCreditEntries(Collection<Long> replacedEntryIds, User currentUser) {
+    public void voidReplacedCreditEntries(Long pumpId, Collection<Long> replacedEntryIds, User currentUser) {
         if (replacedEntryIds == null || replacedEntryIds.isEmpty()) {
             return;
         }
         List<ShiftCreditEntry> replaced = creditEntryRepository.findAllByIdForUpdate(replacedEntryIds);
+        closedDayGuard.requireOpen(pumpId, replaced.stream().map(ShiftCreditEntry::getSaleDate).toList());
         invoicedSaleGuard.requireFuelEntriesNotInvoiced(replaced.stream().map(ShiftCreditEntry::getId).toList());
         creditAccountPolicyService.lockLimitHoldersOfClients(replaced.stream()
                 .map(ShiftCreditEntry::getClientId)
@@ -352,34 +462,119 @@ public class ShiftLifecycleSupportService {
         creditEntryRepository.saveAll(replaced);
     }
 
+    /**
+     * Saves the credit entries captured at close after checking each client's limit, hold and billing cycle. With an
+     * override, blocked clients are let through; the credit policy accepts it only from an Owner/Admin with a reason
+     * and records each one.
+     */
     public void persistCloseCreditEntries(Long shiftId, Long pumpId, LocalDate saleDate,
-                                          List<CloseShiftRequest.CreditEntryRequest> creditEntries) {
-        List<ShiftCreditEntry> toSave = new ArrayList<>();
-        Map<CreditClient, BigDecimal> amountByClient = new LinkedHashMap<>();
-        for (CloseShiftRequest.CreditEntryRequest entry : creditEntries) {
-            CreditClient matchedClient = creditAccountPolicyService.requireClientForCreditEntry(
-                    pumpId, entry.clientId(), entry.clientName());
-            amountByClient.merge(matchedClient, entry.amount(), BigDecimal::add);
-
-            toSave.add(ShiftCreditEntry.builder()
-                    .shiftId(shiftId)
-                    .clientId(matchedClient.getId())
-                    .clientName(entry.clientName())
-                    .billNo(entry.billNo())
-                    .amount(entry.amount())
-                    .saleDate(saleDate)
-                    .fuelType(entry.fuelType())
-                    .description(entry.description())
-                    .vehicleRegistration(entry.vehicleRegistration())
-                    .driverName(entry.driverName())
-                    .build());
+                                          List<CloseShiftRequest.CreditEntryRequest> creditEntries,
+                                          CloseCreditOverride override, User currentUser) {
+        List<CreditClient> clients = matchClients(pumpId, creditEntries);
+        Map<CreditClient, BigDecimal> amountByClient = amountByClient(creditEntries, clients);
+        if (override != null) {
+            creditAccountPolicyService.validateCreditLimits(amountByClient, override);
+        } else {
+            creditAccountPolicyService.validateCreditLimits(amountByClient);
         }
-        creditAccountPolicyService.validateCreditLimits(amountByClient);
-        creditEntryRepository.saveAll(toSave);
+        saveCreditEntries(shiftId, saleDate, creditEntries, clients, currentUser);
     }
 
+    /**
+     * Saves a backfilled shift's credit sales. They already happened, so today's limit, hold and billing cycle do not
+     * apply to them; the clients' limit holders are still locked while the entries are written.
+     */
+    public void persistHistoricalCreditEntries(Long shiftId, Long pumpId, LocalDate saleDate,
+                                               List<CloseShiftRequest.CreditEntryRequest> creditEntries, User currentUser) {
+        List<CreditClient> clients = matchClients(pumpId, creditEntries);
+        creditAccountPolicyService.lockLimitHoldersOfClients(clients.stream().map(CreditClient::getId)
+                .collect(Collectors.toSet()));
+        saveCreditEntries(shiftId, saleDate, creditEntries, clients, currentUser);
+    }
+
+    private List<CreditClient> matchClients(Long pumpId, List<CloseShiftRequest.CreditEntryRequest> creditEntries) {
+        return creditEntries.stream()
+                .map(entry -> creditAccountPolicyService.requireClientForCreditEntry(pumpId, entry.clientId(), entry.clientName()))
+                .toList();
+    }
+
+    private static Map<CreditClient, BigDecimal> amountByClient(List<CloseShiftRequest.CreditEntryRequest> creditEntries,
+                                                                List<CreditClient> clients) {
+        Map<CreditClient, BigDecimal> amountByClient = new LinkedHashMap<>();
+        for (int i = 0; i < creditEntries.size(); i++) {
+            amountByClient.merge(clients.get(i), creditEntries.get(i).amount().setScale(2, RoundingMode.HALF_UP), BigDecimal::add);
+        }
+        return amountByClient;
+    }
+
+    private void saveCreditEntries(Long shiftId, LocalDate saleDate, List<CloseShiftRequest.CreditEntryRequest> creditEntries,
+                                   List<CreditClient> clients, User currentUser) {
+        Map<String, BigDecimal> priceByFuelType = creditPricesOf(shiftId);
+        PendingVehicleUsage pendingUsage = new PendingVehicleUsage();
+        List<ShiftCreditEntry> toSave = new ArrayList<>();
+        for (int i = 0; i < creditEntries.size(); i++) {
+            CloseShiftRequest.CreditEntryRequest entry = creditEntries.get(i);
+            toSave.add(buildCreditEntry(shiftId, clients.get(i), entry.clientName(), entry.billNo(),
+                    entry.amount().setScale(2, RoundingMode.HALF_UP), saleDate, entry.fuelType(), entry.description(), entry.vehicleInput(), priceByFuelType, pendingUsage));
+        }
+        creditEntryRepository.saveAll(toSave);
+        creditInterestService.recalculateChargedInterestForSales(
+                clients.stream().map(CreditClient::getId).toList(), saleDate,
+                "Recalculated after credit sales dated " + saleDate, currentUser);
+    }
+
+    /**
+     * A credit entry with its vehicle checked and its litres worked out at the shift's price. The caller holds the
+     * client group's limit-holder lock.
+     */
+    public ShiftCreditEntry buildCreditEntry(Long shiftId, CreditClient client, String clientName, String billNo,
+                                             BigDecimal amount, LocalDate saleDate, String fuelType, String description,
+                                             VehicleCreditInput vehicleInput, Map<String, BigDecimal> priceByFuelType,
+                                             PendingVehicleUsage pendingUsage) {
+        BigDecimal price = fuelType != null ? priceByFuelType.get(fuelType) : null;
+        BigDecimal litres = price != null && price.signum() > 0
+                ? amount.divide(price, 2, RoundingMode.HALF_UP)
+                : null;
+        VehicleCreditDecision vehicle = vehicleCreditCheck.check(client, vehicleInput, fuelType, amount, litres,
+                saleDate, pendingUsage);
+        return ShiftCreditEntry.builder()
+                .shiftId(shiftId)
+                .clientId(client.getId())
+                .clientName(clientName)
+                .billNo(billNo)
+                .amount(amount)
+                .saleDate(saleDate)
+                .fuelType(fuelType)
+                .description(description)
+                .litres(litres)
+                .vehicleId(vehicle.vehicleId())
+                .vehicleRegistration(vehicle.registration())
+                .driverName(vehicle.driverName())
+                .driverPhone(vehicle.driverPhone())
+                .vehicleFlag(vehicle.flag())
+                .build();
+    }
+
+    /** The Owner/Admin override asked for with the close, or null when credit for blocked clients is not allowed. */
+    public static CloseCreditOverride closeCreditOverrideOf(CloseShiftRequest request, Long shiftId, User currentUser) {
+        return Boolean.TRUE.equals(request.getAllowBlockedCredit())
+                ? new CloseCreditOverride(shiftId, request.getBlockedCreditReason(), currentUser)
+                : null;
+    }
+
+    /** The price each fuel of the shift sells at now, by fuel type name. */
+    public Map<String, BigDecimal> creditPricesOf(Long shiftId) {
+        return priceSegmentService.currentPricesOf(fuelReadingRepository.findByShiftId(shiftId));
+    }
+
+    /**
+     * Only the bag cash enters the safe here: confirmed drops already did when they were confirmed. It is dated on the
+     * shift's business day, so a night shift closed after midnight lands on the day its DAY sheet counts it.
+     */
     public void createCashCollectionEvent(Shift shift, User currentUser, List<Nozzle> nozzles) {
-        if (shift.getCashCollected() == null || shift.getCashCollected().compareTo(ZERO) <= 0) {
+        BigDecimal bagCash = shift.getCashCollected() == null ? ZERO
+                : shift.getCashCollected().subtract(shift.getCashDropped() == null ? ZERO : shift.getCashDropped());
+        if (bagCash.compareTo(ZERO) <= 0) {
             return;
         }
         String nozzleLabel = nozzles != null && !nozzles.isEmpty()
@@ -388,12 +583,13 @@ public class ShiftLifecycleSupportService {
         cashEventRepository.save(CashEvent.builder()
                 .pumpId(shift.getPumpId())
                 .eventType(CashEventType.CASH_IN)
-                .amount(shift.getCashCollected().setScale(2, RoundingMode.HALF_UP))
+                .amount(bagCash.setScale(2, RoundingMode.HALF_UP))
                 .description("Cash collection from " + nozzleLabel + " shift close (Shift #" + shift.getId() + ")")
-                .eventDate(businessClock.today())
+                .eventDate(shift.getShiftDate())
+                .shiftId(shift.getId())
                 .recordedByUserId(currentUser.getId())
                 .build());
-        log.info("Auto-created CASH_IN event for shift {}: amount={}", shift.getId(), shift.getCashCollected());
+        log.info("Auto-created CASH_IN event for shift {}: amount={}", shift.getId(), bagCash);
     }
 
     public void createCashRecoveryEvent(Shift shift, User currentUser) {
@@ -407,6 +603,20 @@ public class ShiftLifecycleSupportService {
                 .build());
         log.info("Auto-created CASH_IN event for cash recovery on shift {}: amount={}",
                 shift.getId(), shift.getCashRecoveryAmount());
+    }
+
+    /**
+     * A pending discrepancy above the pump's escalation threshold becomes CLOSED_DISCREPANCY_PENDING_APPROVAL,
+     * so only OWNER/ADMIN can resolve it.
+     */
+    public ShiftStatus escalateStatusIfNeeded(ShiftStatus base, BigDecimal discrepancyAmount, Long pumpId) {
+        if (base != ShiftStatus.CLOSED_DISCREPANCY_PENDING) return base;
+        if (discrepancyAmount == null || discrepancyAmount.compareTo(ZERO) <= 0) return base;
+        return pumpLocationRepository.findById(pumpId)
+                .map(pump -> discrepancyAmount.compareTo(pump.getDiscrepancyEscalationThreshold()) > 0
+                        ? ShiftStatus.CLOSED_DISCREPANCY_PENDING_APPROVAL
+                        : base)
+                .orElse(base);
     }
 
     /** Request ids must be unique; a repeated nozzle would otherwise fail deep inside a map collector. */
@@ -424,6 +634,12 @@ public class ShiftLifecycleSupportService {
                 .orElse(null);
     }
 
+    private BigDecimal roundingToleranceOf(Long pumpId) {
+        return pumpLocationRepository.findById(pumpId)
+                .map(PumpLocation::getRoundingTolerance)
+                .orElse(PumpLocation.DEFAULT_ROUNDING_TOLERANCE);
+    }
+
     @Getter
     @Builder
     public static class ClosingSummary {
@@ -432,5 +648,7 @@ public class ShiftLifecycleSupportService {
         private BigDecimal discrepancyAmount;
         private DiscrepancyType discrepancyType;
         private ShiftStatus status;
+        /** Collected minus due when that difference was absorbed as rounding; null otherwise. */
+        private BigDecimal roundingAdjustment;
     }
 }

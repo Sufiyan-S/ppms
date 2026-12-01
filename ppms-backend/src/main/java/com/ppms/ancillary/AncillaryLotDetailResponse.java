@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  * Includes invoice reference from the linked delivery record.
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class AncillaryLotDetailResponse {
@@ -30,4 +30,8 @@ public class AncillaryLotDetailResponse {
     /** ACTIVE or EXHAUSTED */
     private String status;
     private OffsetDateTime createdAt;
+
+    public AncillaryLotDetailResponse withoutCost() {
+        return toBuilder().costPricePerUnit(null).build();
+    }
 }

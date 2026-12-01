@@ -1,9 +1,8 @@
 import { useState, useMemo } from 'react'
-import type { StaffMember } from '../../api/userApi'
 import type { PayrollRecord, PayrollStatus } from '../../api/payrollApi'
 import { toMonthKey } from './payrollFormat'
 
-export function usePayrollGroups(records: PayrollRecord[], staff: StaffMember[]) {
+export function usePayrollGroups(records: PayrollRecord[]) {
   // Derive sorted list of unique month keys ("2026-04") from all records
   const monthOptions = useMemo(() => {
     const keys = new Set(records.map(r => toMonthKey(r.periodFrom)))
@@ -26,13 +25,10 @@ export function usePayrollGroups(records: PayrollRecord[], staff: StaffMember[])
     if (selectedMonth) result = result.filter(r => toMonthKey(r.periodFrom) === selectedMonth)
     if (nameSearch.trim()) {
       const q = nameSearch.trim().toLowerCase()
-      result = result.filter(r => {
-        const name = (staff.find(s => s.id === r.userId)?.fullName ?? '').toLowerCase()
-        return name.includes(q)
-      })
+      result = result.filter(r => (r.staffName ?? '').toLowerCase().includes(q))
     }
     return result
-  }, [records, selectedMonth, nameSearch, staff])
+  }, [records, selectedMonth, nameSearch])
 
   const grouped = useMemo(() => {
     const map: Record<PayrollStatus, PayrollRecord[]> = { DRAFT: [], APPROVED: [], PAID: [] }

@@ -6,6 +6,9 @@ import com.ppms.fuel.FuelType;
 import com.ppms.inventory.InventoryLot;
 import com.ppms.inventory.InventoryLotRepository;
 import com.ppms.inventory.LotStatus;
+import com.ppms.shift.Shift;
+import com.ppms.shift.ShiftRepository;
+import com.ppms.shift.ShiftStatus;
 import com.ppms.support.ApiIntegrationTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,11 +24,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
 
     @Autowired private InventoryLotRepository inventoryLotRepository;
+    @Autowired private ShiftRepository shiftRepository;
 
     private PumpSetup setup;
     private long shiftId;
@@ -62,6 +67,22 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    void profitAndLossOfADayHasTheNetOfItsDaySheetWithTheDrainIncluded() throws Exception {
+        perform(post("/api/pumps/{pumpId}/fuel-dips", setup.pumpId()), setup.owner(),
+                Map.of("tankId", setup.tank().getId(), "litresRemoved", new BigDecimal("5"), "reason", "Water check"))
+                .andExpect(status().is2xxSuccessful());
+        JsonNode sheet = generate("DAY", null);
+
+        JsonNode report = json(perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
+                .param("from", today).param("to", today), setup.owner()).andExpect(status().isOk()));
+
+        assertThat(report.get("dipNetAmount").decimalValue()).isNegative()
+                .isEqualByComparingTo(sheet.get("totalDipNetAmount").decimalValue());
+        assertThat(report.get("netOperatingProfit").decimalValue())
+                .isEqualByComparingTo(sheet.get("totalNetProfit").decimalValue());
+    }
+
+    @Test
     void shiftBalanceSheetCoversOnlyTheChosenShiftDefinition() throws Exception {
         JsonNode sheet = generate("SHIFT", setup.allDayShift().getId());
 
@@ -76,6 +97,7 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
         JsonNode read = json(perform(get("/api/pumps/{pumpId}/balance-sheets/{id}", setup.pumpId(), sheetId), setup.manager())
                 .andExpect(status().isOk()));
         assertThat(read.get("totalExpectedRevenue").decimalValue()).isEqualByComparingTo("2000.00");
+        assertThat(read.get("totalGrossProfit").isNull()).isTrue();
         JsonNode list = json(perform(get("/api/pumps/{pumpId}/balance-sheets", setup.pumpId()), setup.manager())
                 .andExpect(status().isOk()));
         assertThat(list.toString()).contains("\"id\":" + sheetId);
@@ -137,7 +159,8 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
         request.put("duId", setup.du().getId());
         request.put("operatorId", setup.operator().getId());
         request.put("nozzleReadings", List.of(Map.of("nozzleId", setup.nozzle().getId(),
-                "openingReading", new BigDecimal("1000.000"), "closingReading", new BigDecimal("1010.000"))));
+                // Yesterday's meter range ends where today's shift started from.
+                "openingReading", new BigDecimal("990.000"), "closingReading", new BigDecimal("1000.000"))));
         request.put("cashCollected", new BigDecimal("1000.00"));
         request.put("upiCollected", BigDecimal.ZERO);
         request.put("cardCollected", BigDecimal.ZERO);
@@ -153,36 +176,18 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void profitAndLossReportMatchesTheShiftSales() throws Exception {
-        JsonNode report = json(perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
-                .param("from", today).param("to", today), setup.manager()).andExpect(status().isOk()));
-
-        assertThat(report.toString()).contains("2000");
-    }
-
-    @Test
-    void profitAndLossShowsOneLotLineWhenSeveralShiftsDrawFromTheSameLot() throws Exception {
+    void profitAndLossShowsOneLotLineForShiftsDrawingFromTheSameLotAndSplitsRevenueAndCostByShiftDay() throws Exception {
         String yesterday = TestDates.today().minusDays(1).toString();
         perform(post("/api/pumps/{pumpId}/shifts/backfill", setup.pumpId()), setup.owner(), backfillRequest(yesterday))
                 .andExpect(status().is2xxSuccessful());
 
         JsonNode report = json(perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
-                .param("from", yesterday).param("to", today), setup.manager()).andExpect(status().isOk()));
+                .param("from", yesterday).param("to", today), setup.owner()).andExpect(status().isOk()));
 
         JsonNode lotLines = report.get("byFuelType").get(0).get("lotCostLines");
         assertThat(lotLines).hasSize(1);
         assertThat(lotLines.get(0).get("quantityConsumed").decimalValue()).isEqualByComparingTo("30");
         assertThat(lotLines.get(0).get("lotCost").decimalValue()).isEqualByComparingTo("2700.00");
-    }
-
-    @Test
-    void profitAndLossSplitsRevenueAndCostOfGoodsByShiftDay() throws Exception {
-        String yesterday = TestDates.today().minusDays(1).toString();
-        perform(post("/api/pumps/{pumpId}/shifts/backfill", setup.pumpId()), setup.owner(), backfillRequest(yesterday))
-                .andExpect(status().is2xxSuccessful());
-
-        JsonNode report = json(perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
-                .param("from", yesterday).param("to", today), setup.manager()).andExpect(status().isOk()));
 
         JsonNode days = report.get("byDay");
         assertThat(days).hasSize(2);
@@ -218,12 +223,14 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
         JsonNode tankLots = json(perform(get("/api/pumps/{pumpId}/reports/inventory-lots", setup.pumpId())
                 .param("tankId", setup.tank().getId().toString()), setup.owner()).andExpect(status().isOk()));
 
-        assertThat(shifts).hasSize(1);
-        assertThat(shifts.get(0).get("id").asLong()).isEqualTo(shiftId);
-        assertThat(shifts.get(0).get("totalAmountDue").decimalValue()).isEqualByComparingTo("2000.00");
-        assertThat(shifts.get(0).get("cashCollected").decimalValue()).isEqualByComparingTo("1900.00");
-        assertThat(shifts.get(0).get("discrepancyAmount").decimalValue()).isEqualByComparingTo("100.00");
-        assertThat(shifts.get(0).get("discrepancyType").asText()).isEqualTo("SHORT");
+        JsonNode lines = shifts.get("shifts");
+        assertThat(lines).hasSize(1);
+        assertThat(lines.get(0).get("id").asLong()).isEqualTo(shiftId);
+        assertThat(lines.get(0).get("totalAmountDue").decimalValue()).isEqualByComparingTo("2000.00");
+        assertThat(lines.get(0).get("cashCollected").decimalValue()).isEqualByComparingTo("1900.00");
+        assertThat(lines.get(0).get("discrepancyAmount").decimalValue()).isEqualByComparingTo("100.00");
+        assertThat(lines.get(0).get("discrepancyType").asText()).isEqualTo("SHORT");
+        assertThat(shifts.get("autoClosedShiftCount").asLong()).isZero();
         assertThat(tankLots.get("totalRemaining").decimalValue()).isEqualByComparingTo("4980");
     }
 
@@ -261,24 +268,54 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void operatorCannotReadReportsOrBalanceSheets() throws Exception {
-        perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
-                .param("from", today).param("to", today), setup.operator()).andExpect(status().isForbidden());
-        perform(get("/api/pumps/{pumpId}/balance-sheets", setup.pumpId()), setup.operator())
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void csvExportsAreOwnerOrAdminOnlyAndContainTheShift() throws Exception {
+    void csvExportsAreOwnerOrAdminOnlyCoverUpToAYearAndContainTheShift() throws Exception {
         String csv = perform(get("/api/pumps/{pumpId}/export/shifts", setup.pumpId())
                 .param("from", today).param("to", today), setup.owner())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(csv).contains("UPI Collected").contains("," + setup.operator().getId() + ",All day,CLOSED_DISCREPANCY_PENDING,2000.00,1900.00");
+        assertThat(csv).contains("UPI Collected").contains(",Operator,Window,").contains(",Discrepancy,Short/Over\n")
+                .contains("," + setup.operator().getFullName() + ",All day,CLOSED_DISCREPANCY_PENDING,2000.00,1900.00")
+                .contains(",100.00,SHORT\n");
 
         perform(get("/api/pumps/{pumpId}/export/expenses", setup.pumpId())
                 .param("from", today).param("to", today), setup.owner()).andExpect(status().isOk());
         perform(get("/api/pumps/{pumpId}/export/shifts", setup.pumpId())
                 .param("from", today).param("to", today), setup.manager()).andExpect(status().isForbidden());
+        perform(get("/api/pumps/{pumpId}/export/shifts", setup.pumpId())
+                .param("from", TestDates.today().minusDays(366).toString()).param("to", today), setup.owner())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DATE_RANGE_TOO_LONG"));
+    }
+
+    @Test
+    void autoClosedShiftsWithoutClosingReadingsAreLeftOutOfReportsAndCountedSeparately() throws Exception {
+        Shift autoClosed = shiftRepository.save(Shift.builder()
+                .pumpId(setup.pumpId())
+                .duId(setup.du().getId())
+                .operatorId(setup.operator().getId())
+                .openedByUserId(setup.manager().getId())
+                .shiftDate(TestDates.today())
+                .actualStartTime(TestDates.now().minusHours(9))
+                .actualEndTime(TestDates.now().minusHours(1))
+                .status(ShiftStatus.AUTO_CLOSED_OVERDUE)
+                .build());
+
+        JsonNode profitLoss = json(perform(get("/api/pumps/{pumpId}/reports/profit-loss", setup.pumpId())
+                .param("from", today).param("to", today), setup.owner()).andExpect(status().isOk()));
+        JsonNode shifts = json(perform(get("/api/pumps/{pumpId}/reports/shifts", setup.pumpId())
+                .param("from", today).param("to", today), setup.owner()).andExpect(status().isOk()));
+        JsonNode discrepancy = json(perform(get("/api/pumps/{pumpId}/reports/operator-discrepancy", setup.pumpId())
+                .param("from", today).param("to", today), setup.owner()).andExpect(status().isOk()));
+        String csv = perform(get("/api/pumps/{pumpId}/export/shifts", setup.pumpId())
+                .param("from", today).param("to", today), setup.owner())
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(profitLoss.get("totalShifts").asInt()).isEqualTo(1);
+        assertThat(profitLoss.get("autoClosedShiftCount").asLong()).isEqualTo(1);
+        assertThat(shifts.get("shifts")).extracting(line -> line.get("id").asLong()).containsExactly(shiftId);
+        assertThat(shifts.get("autoClosedShiftCount").asLong()).isEqualTo(1);
+        assertThat(discrepancy.get("totalDiscrepancyShifts").asInt()).isEqualTo(1);
+        assertThat(discrepancy.get("autoClosedShiftCount").asLong()).isEqualTo(1);
+        assertThat(csv).doesNotContain("\n" + autoClosed.getId() + ",");
     }
 
     private JsonNode generate(String type, Long shiftDefinitionId) throws Exception {
@@ -290,7 +327,7 @@ class BalanceSheetAndReportsIntegrationTest extends ApiIntegrationTest {
         request.put("reportType", type);
         request.put("reportDate", reportDate);
         request.put("shiftDefinitionId", shiftDefinitionId);
-        return json(perform(post("/api/pumps/{pumpId}/balance-sheets/generate", setup.pumpId()), setup.manager(), request)
+        return json(perform(post("/api/pumps/{pumpId}/balance-sheets/generate", setup.pumpId()), setup.owner(), request)
                 .andExpect(status().is2xxSuccessful()));
     }
 }

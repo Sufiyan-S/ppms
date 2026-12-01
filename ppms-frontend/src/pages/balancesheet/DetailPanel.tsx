@@ -3,8 +3,10 @@ import { serverText } from '../../utils/serverText'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useAuthStore } from '../../store/authStore'
+import { canPerformAction } from '../../permissions/permissions'
 import { balanceSheetApi } from '../../api/balanceSheetApi'
 import { parseApiError } from '../../utils/apiError'
+import { ChangesSinceGenerated } from './sections/ChangesSinceGenerated'
 import { useToastStore } from '../../store/toastStore'
 import type { BsFuelLine, BsShiftLine } from '../../api/balanceSheetApi'
 import type { DeletableSheet } from './DeleteConfirmModal'
@@ -34,6 +36,7 @@ const FUEL_COLUMNS: CsvColumn<BsFuelLine>[] = [
   { header: 'Fuel', value: (row) => row.fuelType },
   { header: 'Opening stock litres', value: (row) => row.openingStock.toFixed(2), kind: 'number' },
   { header: 'Delivered litres', value: (row) => row.deliveredLitres.toFixed(2), kind: 'number' },
+  { header: 'Delivery shortage litres', value: (row) => (row.deliveryShortageLitres ?? 0).toFixed(2), kind: 'number' },
   { header: 'Sold litres', value: (row) => row.soldLitres.toFixed(2), kind: 'number' },
   { header: 'Closing stock litres', value: (row) => row.closingStock.toFixed(2), kind: 'number' },
   { header: 'Selling price', value: (row) => row.sellingPrice, kind: 'money' },
@@ -82,7 +85,7 @@ function shiftTableColumns(t: BalanceSheetT): DataTableColumn<BsShiftLine>[] {
   ]
 }
 
-function fuelTableColumns(t: BalanceSheetT, isOwnerOrAdmin: boolean): DataTableColumn<BsFuelLine>[] {
+function fuelTableColumns(t: BalanceSheetT, canViewCost: boolean): DataTableColumn<BsFuelLine>[] {
   return [
     bsColumn('fuel', t('columns.fuel')),
     bsColumn('opening', t('columns.openingStock'), true),
@@ -91,9 +94,9 @@ function fuelTableColumns(t: BalanceSheetT, isOwnerOrAdmin: boolean): DataTableC
     bsColumn('closing', t('columns.closingStock'), true),
     bsColumn('price', t('columns.sellingPrice'), true),
     bsColumn('revenue', t('columns.revenue'), true),
-    ...(isOwnerOrAdmin ? [bsColumn<BsFuelLine>('cogs', t('columns.cogs'), true), bsColumn<BsFuelLine>('profit', t('columns.profit'), true)] : []),
+    ...(canViewCost ? [bsColumn<BsFuelLine>('cogs', t('columns.cogs'), true), bsColumn<BsFuelLine>('profit', t('columns.profit'), true)] : []),
     bsColumn('variance', t('columns.stockVariance'), true),
-    ...(isOwnerOrAdmin ? [bsColumn<BsFuelLine>('dipLoss', t('columns.dipLoss'), true)] : []),
+    ...(canViewCost ? [bsColumn<BsFuelLine>('dipLoss', t('columns.dipLoss'), true)] : []),
     bsColumn('credit', t('columns.creditSold'), true),
   ]
 }
@@ -111,7 +114,7 @@ interface DetailPanelProps {
 export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, onRegenerated, pumpName }: DetailPanelProps) {
   const { t } = useTranslation(['balancesheet', 'common'])
   const { user } = useAuthStore()
-  const isOwnerOrAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
+  const canViewCost = canPerformAction('cost:view', user?.role)
   const { data: detail, isLoading, error } = useQuery({
     queryKey: ['balance-sheet-detail', pumpId, reportId],
     queryFn: () => balanceSheetApi.getById(pumpId, reportId),
@@ -148,7 +151,7 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
   }
 
   const sheetRange = { from: detail.reportDate, to: detail.reportDate }
-  const fuelColumns = isOwnerOrAdmin ? [...FUEL_COLUMNS, ...FUEL_PROFIT_COLUMNS] : FUEL_COLUMNS
+  const fuelColumns = canViewCost ? [...FUEL_COLUMNS, ...FUEL_PROFIT_COLUMNS] : FUEL_COLUMNS
 
   return (
     <div>
@@ -207,6 +210,7 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
               {detail.staleReason ? serverText(detail.staleReasonCode, detail.staleReasonParams, detail.staleReason) : t('detail.defaultStaleReason')}
               {' '}{t('detail.staleTail')}
             </span>
+            <ChangesSinceGenerated detail={detail} />
             {canDelete && (
               <button
                 type="button"
@@ -264,15 +268,15 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
             {detail.reportType === 'DAY' && (
               <SummaryTile label={t('summary.litresDelivered')} value={<LitresText value={detail.totalLitresDelivered} />} />
             )}
-            {isOwnerOrAdmin && <SummaryTile label={t('summary.costOfGoods')} value={<MoneyText value={detail.totalCostOfGoods} />} />}
-            {isOwnerOrAdmin && (
+            {canViewCost && <SummaryTile label={t('summary.costOfGoods')} value={<MoneyText value={detail.totalCostOfGoods} />} />}
+            {canViewCost && (
               <SummaryTile
                 label={detail.reportType === 'DAY' ? t('summary.fuelGrossProfit') : t('summary.grossProfit')}
                 value={<MoneyText value={detail.totalGrossProfit} />}
                 accent={detail.totalGrossProfit >= 0 ? 'green' : 'red'}
               />
             )}
-            {isOwnerOrAdmin && detail.reportType === 'DAY' && detail.productSales && (
+            {canViewCost && detail.reportType === 'DAY' && detail.productSales && (
               <SummaryTile
                 label={t('summary.productSalesProfit')}
                 value={<MoneyText value={detail.productSales.grossProfit} />}
@@ -286,16 +290,30 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
                 accent="red"
               />
             )}
-            {isOwnerOrAdmin && detail.dipPlEntries?.length > 0 && (
+            {detail.reportType === 'DAY' && detail.totalBankChargesAmount != null && (
+              <SummaryTile
+                label={t('summary.bankCharges')}
+                value={<MoneyText value={-detail.totalBankChargesAmount} showSign />}
+                accent="red"
+              />
+            )}
+            {detail.reportType === 'DAY' && detail.totalChargebacksAmount > 0 && (
+              <SummaryTile
+                label={t('summary.chargebacks')}
+                value={<MoneyText value={-detail.totalChargebacksAmount} showSign />}
+                accent="red"
+              />
+            )}
+            {canViewCost && detail.dipPlEntries?.length > 0 && (
               <SummaryTile
                 label={t('summary.dipPl')}
                 value={<MoneyText value={detail.totalDipNetAmount} showSign />}
                 accent={detail.totalDipNetAmount > 0 ? 'green' : 'red'}
               />
             )}
-            {isOwnerOrAdmin && (detail.reportType === 'DAY' ? (
+            {canViewCost && (detail.reportType === 'DAY' ? (
               <SummaryTile
-                label={t('summary.netProfit')}
+                label={t('summary.dayNetProfit')}
                 value={<MoneyText value={detail.totalNetProfit} />}
                 accent={detail.totalNetProfit >= 0 ? 'green' : 'red'}
               />
@@ -306,7 +324,7 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
                 accent={detail.totalNetProfit >= 0 ? 'green' : 'red'}
               />
             ))}
-          {!isOwnerOrAdmin && (
+          {!canViewCost && (
             <p className="text-xs text-ink-3 col-span-full mt-1">
               {t('summary.ownerOnly')}
             </p>
@@ -328,7 +346,7 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
             caption={t('fuel.caption')}
             captionHidden
             regionLabel={t('fuel.region')}
-            columns={fuelTableColumns(t, isOwnerOrAdmin)}
+            columns={fuelTableColumns(t, canViewCost)}
             rows={detail.fuelLines}
             rowKey={(line) => line.fuelType}
             renderRow={(line) => <FuelLineRow line={line} shiftsHref={shiftsForFuelUrl(sheetRange, line.fuelType)} />}
@@ -383,7 +401,7 @@ export function DetailPanel({ pumpId, reportId, onClose, canDelete, onDelete, on
         )}
 
         {/* Dip P/L — shown when any dip activity (maintenance removal or dipstick check) occurred */}
-        {isOwnerOrAdmin && detail.dipPlEntries?.length > 0 && (
+        {canViewCost && detail.dipPlEntries?.length > 0 && (
           <DipPlSection detail={detail} />
         )}
 

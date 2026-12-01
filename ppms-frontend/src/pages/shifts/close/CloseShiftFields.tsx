@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { NumericInput } from '../../../components/NumericInput'
 import { formatCurrency } from '../../../utils/format'
 import { formatNumberIn } from '../../../i18n/format'
+import type { PricedPart } from '../../../utils/priceSegments'
+import { pricedPartsText } from '../components/pricedPartsText'
 import { formatUnits } from './closeShiftTotals'
 
 export function Section({ label, title, optional = false, children }: {
@@ -25,10 +27,14 @@ export function Section({ label, title, optional = false, children }: {
   )
 }
 
-export function ReadingField({ label, startValue, soldUnits, pricePerUnit, value, onChange, unitLabel, isInvalid, noChange, onNoChangeToggle, focusOnOpen = false }: {
+export function ReadingField({ label, startValue, soldUnits, pricePerUnit, parts, value, onChange, unitLabel, isInvalid, noChange, onNoChangeToggle, focusOnOpen = false, hideAmounts = false }: {
   label: string; startValue: number; soldUnits: number; pricePerUnit: number;
+  /** The litres at each price; more than one when the price changed during the shift. */
+  parts?: PricedPart[];
   value: string; onChange: (v: string) => void; unitLabel: string; isInvalid?: boolean
   noChange?: boolean; onNoChangeToggle?: () => void; focusOnOpen?: boolean
+  /** Before a blind count: price and rupee amounts would give away the cash expected, so only litres are shown. */
+  hideAmounts?: boolean
 }) {
   const { t } = useTranslation(['shifts', 'common'])
   const resultId = useId()
@@ -39,6 +45,15 @@ export function ReadingField({ label, startValue, soldUnits, pricePerUnit, value
     result = <span className="text-ink-3">{t('close.fields.unchanged', { unit: unitLabel })}</span>
   } else if (isInvalid) {
     result = <span role="alert" className="font-medium text-bad">{t('close.fields.belowStart', { start: startValue })}</span>
+  } else if (value !== '' && hideAmounts) {
+    result = <span className="tabular-nums text-ink-2">= {formatUnits(soldUnits, unitLabel)}</span>
+  } else if (value !== '' && parts && parts.length > 1) {
+    result = (
+      <span className="tabular-nums text-ink-2">
+        = {pricedPartsText(parts, unitLabel)} ={' '}
+        <span className="font-semibold text-ink">{formatCurrency(parts.reduce((sum, part) => sum + part.units * part.pricePerUnit, 0))}</span>
+      </span>
+    )
   } else if (value !== '') {
     result = (
       <span className="tabular-nums text-ink-2">
@@ -53,7 +68,7 @@ export function ReadingField({ label, startValue, soldUnits, pricePerUnit, value
       <div className="ui-reading-row__name">
         <span className="block text-sm font-medium text-ink">{label}</span>
         <span className="block text-xs text-ink-3 tabular-nums">
-          {t('close.fields.startReading', { reading: start })} · {formatCurrency(pricePerUnit)}/{unitLabel}
+          {t('close.fields.startReading', { reading: start })}{!hideAmounts && ` · ${formatCurrency(pricePerUnit)}/${unitLabel}`}
         </span>
       </div>
       <div className="ui-reading-row__input">

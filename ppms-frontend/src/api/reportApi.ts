@@ -33,13 +33,37 @@ export interface ProfitLossReport {
   from: string
   to: string
   totalShifts: number
+  /** Auto-closed shifts in the range, left out until their closing readings are entered. */
+  autoClosedShiftCount: number
   totalRevenue: number
   totalCogs: number
+  /** Fuel revenue less fuel cost of goods. */
   grossProfit: number
+  /** Counter product sales of the period, by sale date. */
+  productRevenue: number
+  productCost: number
+  productGrossProfit: number
+  /** Drains and dip check variances valued at purchase cost: negative is a loss. */
+  dipNetAmount: number
   totalCashRevenue: number
   totalUpiRevenue: number
   totalCardRevenue: number
+  totalFleetCardRevenue: number
   totalCreditRevenue: number
+  /** Cash + UPI + card + fleet card + credit. */
+  totalCollected: number
+  /** Expenses approved for dates in the range. */
+  approvedExpenses: number
+  /** MDR plus GST on MDR deducted from settlements recorded in the range. */
+  bankCharges: number
+  /** Net pay of the payroll paid in the period, by its paid date. */
+  payrollPaid: number
+  /** Bad debt written off on credit accounts in the period. */
+  badDebtWrittenOff?: number
+  /** Chargebacks and refunds the bank took in the period. */
+  chargebacks: number
+  /** grossProfit + productGrossProfit + dipNetAmount − the costs above; the month close stores the same figure. */
+  netOperatingProfit: number
   byFuelType: ProfitLossFuelLine[]
   byDay: ProfitLossDayLine[]
 }
@@ -52,6 +76,8 @@ export interface OperatorDutyShiftLine {
   shiftWindow: string | null
   actualStartTime: string | null
   actualEndTime: string | null
+  /** When the closing readings were really entered; actualEndTime is capped at the scheduled end. */
+  closedAt: string | null
   totalAmountDue: number
   cashCollected: number
   upiCollected: number
@@ -102,6 +128,8 @@ export interface OperatorDiscrepancyReport {
   from: string
   to: string
   totalDiscrepancyShifts: number
+  /** Auto-closed shifts in the range, left out until their closing readings are entered. */
+  autoClosedShiftCount: number
   operators: OperatorDiscrepancySummary[]
 }
 
@@ -198,6 +226,12 @@ export interface ShiftReportLine {
   discrepancyType: string | null
 }
 
+/** The closed shifts of a range, and the auto-closed ones left out until their closing readings are entered. */
+export interface ShiftsReport {
+  shifts: ShiftReportLine[]
+  autoClosedShiftCount: number
+}
+
 // ── Expenses Report ────────────────────────────────────────────────────────────
 
 export interface ExpenseReportLine {
@@ -262,7 +296,7 @@ export const reportApi = {
     client.get<DipPlEntry[]>(`/pumps/${pumpId}/reports/dip-pl`, { params: { from, to }, timeout: REPORT_TIMEOUT_MS }).then(r => r.data),
 
   getShiftsReport: (pumpId: number, from: string, to: string) =>
-    client.get<ShiftReportLine[]>(`/pumps/${pumpId}/reports/shifts`, { params: { from, to }, timeout: REPORT_TIMEOUT_MS }).then(r => r.data),
+    client.get<ShiftsReport>(`/pumps/${pumpId}/reports/shifts`, { params: { from, to }, timeout: REPORT_TIMEOUT_MS }).then(r => r.data),
 
   getExpensesReport: (pumpId: number, from: string, to: string) =>
     client.get<ExpenseReportLine[]>(`/pumps/${pumpId}/reports/expenses`, { params: { from, to }, timeout: REPORT_TIMEOUT_MS }).then(r => r.data),

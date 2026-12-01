@@ -3,6 +3,7 @@
     "myShift": "माझी शिफ्ट",
     "overview": "सारांश",
     "approvals": "मंजुरी",
+    "dayClose": "दिवस बंद",
     "shifts": "शिफ्ट",
     "shiftPlanning": "शिफ्ट नियोजन",
     "inventory": "स्टॉक",
@@ -14,11 +15,15 @@
     "payroll": "पगार",
     "products": "उत्पादने",
     "auditLog": "ऑडिट लॉग",
+    "suppliers": "पुरवठादार",
     "settlements": "सेटलमेंट",
+    "bankReconciliation": "बँक जुळवणी",
     "balanceSheets": "बॅलन्स शीट",
     "reports": "रिपोर्ट",
+    "radar": "रडार",
     "setup": "सेटअप",
-    "notifications": "सूचना"
+    "notifications": "सूचना",
+    "monthClose": "महिना बंद"
   },
   "bottomTabs": {
     "label": "झटपट",

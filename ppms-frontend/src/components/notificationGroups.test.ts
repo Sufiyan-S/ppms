@@ -51,6 +51,23 @@ describe('notificationText', () => {
     })
   })
 
+  it('names a shift cash alert as short or excess in the user\'s language', async () => {
+    await changeAppLanguage('hi')
+    const shiftShort: Notification = {
+      ...reminder(8, '2026-11-23T12:30:00Z'),
+      type: 'SHIFT_CASH_DISCREPANCY',
+      title: 'Shift Cash Short',
+      message: "Shift 'Morning' (#30) of Ravi on 2026-11-23 closed short by ₹50.00.",
+      code: 'SHIFT_CASH_DISCREPANCY',
+      params: { operatorName: 'Ravi', shiftName: 'Morning', shiftDate: '2026-11-23', discrepancyTypeCode: 'SHORT', amount: '50.00', shiftId: 30 },
+    }
+
+    expect(notificationText(shiftShort)).toEqual({
+      title: 'शिफ्ट नकद कम',
+      message: 'Ravi की शिफ्ट Morning (2026-11-23) ₹50.00 कम के साथ बंद हुई।',
+    })
+  })
+
   it('falls back to the stored English for notifications saved without a code', async () => {
     await changeAppLanguage('mr')
     expect(notificationText(lowStock(null)).title).toBe('Low Tank Stock')

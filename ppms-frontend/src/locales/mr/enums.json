@@ -8,6 +8,7 @@
   "AMOUNT_EXTENSION": "मर्यादा वाढ",
   "ANCILLARY": "उत्पादने",
   "ANCILLARY_LOW_STOCK": "उत्पादनांचा स्टॉक कमी",
+  "ANCILLARY_SALE": "प्रॉडक्ट विक्री",
   "APPROVED": "मंजूर",
   "AUTO_CLOSED_OVERDUE": "वेळ उलटली, आपोआप बंद",
   "AUTO_CLOSED_SHIFT": "शिफ्ट आपोआप बंद",
@@ -133,6 +134,7 @@
   "PAYMENT_MODE": "पेमेंटची पद्धत",
   "PAYMENT_TYPE": "पेमेंट प्रकार",
   "PAYROLL_RECORD": "पगार नोंद",
+  "PAYROLL": "पगार",
   "PENDING_APPROVAL": "मंजुरी प्रलंबित",
   "PENDING_APPROVALS": "प्रलंबित मंजुरी",
   "PENDING_INVESTIGATION": "चौकशी प्रलंबित",
@@ -171,6 +173,7 @@
   "SELLING_PRICE_PER_UNIT": "प्रति युनिट विक्री दर",
   "SETTLEMENT": "सेटलमेंट",
   "SETTLEMENT_DATE": "सेटलमेंटची तारीख",
+  "SETTLEMENT_OVERDUE": "सेटलमेंटची वेळ उलटली",
   "SETTLEMENT_REMINDER": "सेटलमेंट आठवण",
   "SETUP_INCOMPLETE": "सेटअप अपूर्ण",
   "SHIFT": "शिफ्ट",
@@ -180,6 +183,8 @@
   "SHIFT_OVERDUE": "शिफ्टची वेळ उलटली",
   "SHIFT_PLAN": "शिफ्ट नियोजन",
   "SHIFT_PLAN_ENTRY": "शिफ्ट नियोजन नोंद",
+  "SHIFT_RELIEF": "ब्रेक",
+  "STAFF_ADVANCE": "कर्मचारी उचल",
   "SHORT": "कमी",
   "SPEED_DIESEL": "स्पीड डिझेल",
   "SPEED_PETROL": "स्पीड पेट्रोल",
@@ -191,6 +196,7 @@
   "SUNDAY": "रविवार",
   "SUPER_ADMIN": "सुपर ॲडमिन",
   "SUPPLIER": "पुरवठादार",
+  "SUPPLIER_PAYMENT": "पुरवठादार पेमेंट",
   "TANK": "टँक",
   "TANKER": "टँकर",
   "TANK_ID": "टँक",
@@ -249,11 +255,83 @@
     },
     "PRICE_CHANGE_OPEN_SHIFT": {
       "title": "शिफ्ट चालू असताना इंधन दर बदलला",
-      "message": "{{fuelTypeCode}} चा दर ₹{{price}} झाला, पण {{openShiftCount}} शिफ्ट अजून चालू आहेत. त्यांचा हिशोब जुन्या दराने होईल. बॅलन्समधील फरक टाळण्यासाठी सर्व चालू शिफ्ट बंद करा."
+      "message": "{{fuelTypeCode}} चा दर ₹{{price}} झाला, पण {{openShiftCount}} शिफ्ट अजून चालू आहेत. बदलाच्या वेळी घेतलेल्या मीटर रीडिंगनंतरचे लिटर नवीन दराने लागतील."
     },
     "SETTLEMENT_REMINDER": {
       "title": "{{paymentTypeCode}} सेटलमेंट आठवण",
-      "message": "आजचे {{paymentTypeCode}} सेटलमेंट नोंदवा — बँक खात्यात आलेली रक्कम. सेटलमेंट पानावर जाऊन नोंदवा."
+      "message": "आजचे {{paymentTypeCode}} सेटलमेंट नोंदवा — ₹{{pendingAmount}} प्रलंबित. सेटलमेंट पानावर जाऊन नोंदवा."
+    },
+    "SETTLEMENT_OVERDUE": {
+      "title": "{{paymentTypeCode}} सेटलमेंटची वेळ उलटली",
+      "message": "{{fromDate}} पासूनची {{paymentTypeCode}} ची ₹{{amount}} वसुली T+2 नंतरही बँकेत आलेली नाही. सेटलमेंट नोंदवा किंवा बँकेकडे विचारणा करा."
+    },
+    "WET_STOCK_LOSS": {
+      "title": "मर्यादेपेक्षा जास्त इंधन तोटा",
+      "message": "{{tankName}} ({{fuelTypeCode}}) मध्ये मागील {{days}} दिवसांत {{lossLitres}} L कमी झाले — विकलेल्या {{salesLitres}} L चा {{lossPercent}}%, जो {{limitPercent}}% मर्यादेपेक्षा जास्त आहे. गळती, मीटरची चूक किंवा चोरी तपासा."
+    },
+    "DELIVERY_SHORTAGE": {
+      "title": "टँकर डिलिव्हरी कमी आली",
+      "message": "{{tankName}} ({{fuelTypeCode}}) मध्ये इनव्हॉइस {{invoiceReference}} पेक्षा {{shortLitres}} L कमी आले — {{shortPercent}}% कमी. ₹{{claimAmount}} चा दावा केला आहे."
+    },
+    "CASH_DROP_PENDING": {
+      "title": "कॅश ड्रॉपची खात्री करा",
+      "message": "{{operatorName}} यांनी शिफ्ट #{{shiftId}} मधून ₹{{amount}} तिजोरीत टाकले. मोजून खात्री करा किंवा नाकारा."
+    },
+    "SAFE_COUNT_VARIANCE": {
+      "title": "तिजोरी मोजणीत फरक",
+      "message": "{{countedByName}} यांनी तिजोरीत ₹{{countedAmount}} मोजले, अपेक्षित ₹{{expectedAmount}} होते: ₹{{amount}} {{varianceTypeCode}}."
+    },
+    "DAY_CLOSED": {
+      "title": "दिवस बंद झाला",
+      "message": "{{closedByName}} यांनी {{date}} बंद केला. सारांश पाहून मंजूर करा."
+    },
+    "DAY_REOPENED": {
+      "title": "दिवस पुन्हा उघडला",
+      "message": "{{reopenedByName}} यांनी {{date}} पुन्हा उघडला: {{reason}}"
+    },
+    "DAY_CLOSE_COMMENT": {
+      "title": "दिवस बंदवर संदेश",
+      "message": "{{authorName}} यांनी {{date}} बद्दल लिहिले: {{message}}"
+    },
+    "CREDIT_REMINDERS_DUE": {
+      "title": "क्रेडिट आठवण बाकी",
+      "message": "आज आठवण करून द्यायचे थकीत क्रेडिट ग्राहक: {{count}}. क्रेडिट → वसुली उघडा."
+    },
+    "CREDIT_HOLD_PLACED": {
+      "title": "क्रेडिट थांबवले",
+      "message": "{{clientName}} चे {{daysOverdue}} दिवस थकीत आहे, त्यामुळे पैसे भरेपर्यंत नवीन क्रेडिट थांबवले आहे."
+    },
+    "CREDIT_PROMISE_MISSED": {
+      "title": "भरण्याचे वचन चुकले",
+      "message": "{{clientName}} ने {{promisedDate}} पर्यंत ₹{{amount}} चे वचन दिले होते पण ₹{{paidAmount}} भरले. आठवण पुन्हा सुरू झाली आहे."
+    },
+    "VEHICLE_CREDIT_FLAGGED": {
+      "title": "क्रेडिट वाहन चिन्हांकित",
+      "message": "{{clientName}} चे क्रेडिट आज नियमाबाहेरील वाहनाला ({{registration}}) दिले गेले. ग्राहकाचा वाहने टॅब पहा."
+    },
+    "LEAKAGE_RADAR_WEEKLY": {
+      "title": "रडार: एकदा पाहा",
+      "message": "मागील {{days}} दिवसांत {{people}} लोक, {{nozzles}} नोझल आणि {{tanks}} टाक्या \"लक्ष ठेवा\" किंवा \"जास्त\" पातळीवर आल्या. कारण पाहण्यासाठी रडार उघडा."
+    },
+    "CREDIT_PAYMENT_REVERSED": {
+      "title": "क्रेडिट पेमेंट उलटवले",
+      "message": "{{reversedByName}} यांनी {{clientName}} यांचे {{paidAt}} चे ₹{{amount}} चे पेमेंट उलटवले: {{reason}}"
+    },
+    "CREDIT_PORTAL_LOCKED": {
+      "title": "शिल्लक पान लॉक झाले",
+      "message": "5 चुकीच्या PIN नंतर या नंबरवरून शिल्लक पाहणे {{minutes}} मिनिटांसाठी बंद आहे."
+    },
+    "CREDIT_CLIENT_PHONE_CHANGED": {
+      "title": "ग्राहकाचा फोन बदलला",
+      "message": "{{clientName}} यांचा फोन नंबर बदलला. नवीन PIN सेट होईपर्यंत त्यांचे शिल्लक पान बंद आहे."
+    },
+    "PETTY_CASH_COUNT_VARIANCE": {
+      "title": "किरकोळ रोख मोजणी वेगळी",
+      "message": "{{countedByName}} यांनी किरकोळ रोखीत अपेक्षित ₹{{expectedAmount}} विरुद्ध ₹{{countedAmount}} मोजले: ₹{{amount}} {{varianceTypeCode}}."
+    },
+    "SHIFT_CASH_DISCREPANCY": {
+      "title": "शिफ्ट रोख {{discrepancyTypeCode}}",
+      "message": "{{operatorName}} यांची शिफ्ट {{shiftName}} ({{shiftDate}}) ₹{{amount}} {{discrepancyTypeCode}} राहून बंद झाली."
     }
   },
   "serverTexts": {
@@ -331,8 +409,18 @@
     "STALE_SHIFT_CLOSED": "ही शीट बनल्यानंतर शिफ्ट #{{shiftId}} बंद केली गेली.",
     "STALE_CASH_RECOVERED": "ही शीट बनल्यानंतर शिफ्ट #{{shiftId}} ची रोख कमी वसूल केली गेली.",
     "STALE_PRODUCT_COST_CORRECTED": "ही शीट बनल्यानंतर '{{productName}}' चा खरेदी दर ₹{{oldCost}} वरून ₹{{newCost}} केला गेला.",
+    "STALE_COUNTER_SALE_RECORDED": "ही शीट बनल्यानंतर '{{productName}}' च्या {{units}} नगांची विक्री नोंदवली गेली.",
     "STALE_DIP_CHECK_RECORDED": "ही शीट बनल्यानंतर टँक '{{tankIdentifier}}' ची डिप तपासणी नोंदवली गेली.",
     "STALE_FUEL_COST_CORRECTED": "ही शीट बनल्यानंतर {{fuelTypeCode}} डिलिव्हरीचा (इनव्हॉइस {{invoiceReference}}) खरेदी दर ₹{{oldCost}} → ₹{{newCost}}/L केला गेला.",
+    "STALE_DELIVERY_CHANGED": "ही शीट बनल्यानंतर इनव्हॉइस {{invoiceReference}} ची टँकर डिलिव्हरी नोंदवली, बदलली किंवा काढली गेली.",
+    "STALE_EXPENSE_CHANGED": "ही शीट बनल्यानंतर खर्च #{{expenseId}} नोंदवला, मंजूर किंवा नामंजूर झाला.",
+    "STALE_CREDIT_PAYMENT_CHANGED": "ही शीट बनल्यानंतर उधारी भरणा #{{paymentId}} नोंदवला, मंजूर किंवा नामंजूर झाला.",
+    "STALE_SETTLEMENT_CHANGED": "ही शीट बनल्यानंतर निपटारा #{{settlementId}} नोंदवला किंवा रद्द झाला.",
+    "STALE_METER_AMENDED": "ही शीट बनल्यानंतर नोझल #{{nozzleId}} चे मीटर रीडिंग दुरुस्त केले गेले.",
+    "STALE_DISCREPANCY_RESOLVED": "ही शीट बनल्यानंतर शिफ्ट #{{shiftId}} चा फरक मिटवला गेला.",
+    "STALE_DAY_REOPENED": "ही शीट बनल्यानंतर {{date}} पुन्हा उघडला गेला.",
+    "STALE_SHIFT_AMENDED": "ही शीट बनल्यानंतर शिफ्ट #{{shiftId}} मध्ये दुरुस्ती झाली.",
+    "STALE_PAYROLL_PAID": "ही शीट बनल्यानंतर पगार #{{payrollId}} या दिवशी दिल्याचे नोंदवले.",
     "PERIOD_DAY_END": "दिवसअखेर · {{date}}",
     "PERIOD_DAY_END_UP_TO": "दिवसअखेर · {{date}} ({{time}} पर्यंत)",
     "PERIOD_SHIFT": "{{shiftName}} · {{date}}",
@@ -341,6 +429,75 @@
     "PERIOD_SHIFT_REVISION": "{{shiftName}} · {{date}} #{{revision}}",
     "SETUP_FUEL_PRICES_SET": "विकल्या जाणाऱ्या प्रत्येक इंधनाचा दर ठरलेला आहे",
     "SETUP_FUEL_PRICES_UNPRICED_one": "{{count}} इंधनाचा दर ठरलेला नाही",
-    "SETUP_FUEL_PRICES_UNPRICED_other": "{{count}} इंधनांचे दर ठरलेले नाहीत"
-  }
+    "SETUP_FUEL_PRICES_UNPRICED_other": "{{count}} इंधनांचे दर ठरलेले नाहीत",
+    "ATTENTION_WET_STOCK_LOSS_one": "{{count}} टँकमध्ये मागील {{days}} दिवसांत मर्यादेपेक्षा जास्त इंधन तोटा",
+    "ATTENTION_WET_STOCK_LOSS_other": "{{count}} टँकमध्ये मागील {{days}} दिवसांत मर्यादेपेक्षा जास्त इंधन तोटा",
+    "ATTENTION_MISSING_DIPS_one": "{{count}} टँकची काल एकही डिप रीडिंग नाही",
+    "ATTENTION_MISSING_DIPS_other": "{{count}} टँकची काल एकही डिप रीडिंग नाही",
+    "ATTENTION_SHORTAGE_CLAIMS_OPEN_one": "{{count}} कमतरतेचा दावा {{days}} दिवसांपूर्वी केला आणि अजून खुला आहे",
+    "ATTENTION_SHORTAGE_CLAIMS_OPEN_other": "{{count}} कमतरतेचे दावे {{days}} दिवसांपूर्वी केले आणि अजून खुले आहेत",
+    "ATTENTION_PENDING_CASH_DROPS_one": "{{count}} कॅश ड्रॉप तिजोरीत खात्रीच्या प्रतीक्षेत",
+    "ATTENTION_PENDING_CASH_DROPS_other": "{{count}} कॅश ड्रॉप तिजोरीत खात्रीच्या प्रतीक्षेत",
+    "ATTENTION_DAY_CLOSES_UNAPPROVED_one": "{{count}} बंद दिवस तुमच्या मंजुरीच्या प्रतीक्षेत",
+    "ATTENTION_DAY_CLOSES_UNAPPROVED_other": "{{count}} बंद दिवस तुमच्या मंजुरीच्या प्रतीक्षेत",
+    "PAYMENT_REVERSAL_DETAILS": "{{paidAt}} चे पेमेंट उलटवले: {{reason}}",
+    "BOUNCE_CHARGE_DETAILS": "{{paidAt}} च्या पेमेंटचे बाउन्स शुल्क",
+    "CREDIT_OPENING_BALANCE": "सुरुवातीची थकबाकी",
+    "ATTENTION_STOCK_SHORTFALL_one": "स्टॉक शून्याखाली गेला: {{count}} शिफ्टने टाक्यांपेक्षा {{litres}} L जास्त विकले — राहिलेली डिलिव्हरी नोंदवा",
+    "ATTENTION_STOCK_SHORTFALL_other": "स्टॉक शून्याखाली गेला: {{count}} शिफ्टनी टाक्यांपेक्षा {{litres}} L जास्त विकले — राहिलेली डिलिव्हरी नोंदवा",
+    "STALE_CREDIT_ACCOUNT_CHANGED": "ही शीट बनल्यानंतर उधार ग्राहक #{{clientId}} साठी क्रेडिट नोट, निर्लेखन, डिपॉझिट किंवा ॲडव्हान्स परतावा नोंदवला.",
+    "STALE_EXPENSE_VOIDED": "ही शीट बनल्यानंतर खर्च #{{expenseId}} रद्द केला.",
+    "STALE_CHARGEBACK_RECORDED": "ही शीट बनल्यानंतर चार्जबॅक किंवा परतावा #{{chargebackId}} नोंदवला."
+  },
+  "WET_STOCK_LOSS": "मर्यादेपेक्षा जास्त इंधन तोटा",
+  "RAISED": "दावा केला",
+  "SETTLED": "निकाली",
+  "NOT_CHECKED": "तपासणी झाली नाही",
+  "SHORTAGE_CLAIM": "कमतरतेचा दावा",
+  "SHORTAGE_CLAIMS_OPEN": "खुले कमतरतेचे दावे",
+  "DELIVERY_SHORTAGE": "कमी डिलिव्हरी",
+  "DEPOSIT": "बँक जमा",
+  "BANK_DEPOSIT": "बँक भरणा",
+  "CASH_DROP": "कॅश ड्रॉप",
+  "CASH_EVENT": "रोख नोंद",
+  "DEPOSIT_SLIP": "भरणा पावती",
+  "PENDING": "प्रलंबित",
+  "PENDING_CASH_DROPS": "खात्रीसाठी कॅश ड्रॉप",
+  "CASH_DROP_PENDING": "खात्रीसाठी कॅश ड्रॉप",
+  "SAFE_COUNT_VARIANCE": "तिजोरी मोजणीत फरक",
+  "DAY_CLOSES_UNAPPROVED": "मंजुरीसाठी बंद दिवस",
+  "DAY_CLOSED": "दिवस बंद झाला",
+  "DAY_REOPENED": "दिवस पुन्हा उघडला",
+  "DAY_CLOSE_COMMENT": "दिवस बंदवर संदेश",
+  "ON_HOLD": "थांबवले",
+  "CREDIT_HOLD_OVERRIDE": "क्रेडिट थांबवणे हटवणे",
+  "CREDIT_STATEMENT": "क्रेडिट स्टेटमेंट",
+  "CREDIT_PROMISE": "भरण्याचे वचन",
+  "CREDIT_REMINDERS_DUE": "क्रेडिट आठवण बाकी",
+  "CREDIT_HOLD_PLACED": "क्रेडिट थांबवले",
+  "CREDIT_PROMISE_MISSED": "भरण्याचे वचन चुकले",
+  "VEHICLE": "वाहन",
+  "VEHICLE_CREDIT_FLAGGED": "क्रेडिट वाहन चिन्हांकित",
+  "LEAKAGE_RADAR_WEEKLY": "रडार: एकदा पाहा",
+  "CHEQUE": "चेक",
+  "REVERSED": "उलटवले",
+  "PAYMENT_REVERSAL": "पेमेंट उलटवणे",
+  "BOUNCE_CHARGE": "बाउन्स शुल्क",
+  "CREDIT_PAYMENT_REVERSED": "क्रेडिट पेमेंट उलटवले",
+  "NEAR_LIMIT": "मर्यादेजवळ",
+  "APPLIED": "लागू",
+  "CREDIT_PORTAL_LOCKED": "शिल्लक पान लॉक झाले",
+  "CREDIT_CLIENT_PHONE_CHANGED": "ग्राहकाचा फोन बदलला",
+  "CREDIT_DISPUTE": "वाद",
+  "CREDIT_NOTE": "क्रेडिट नोट",
+  "SAFE": "तिजोरी",
+  "PETTY_CASH": "किरकोळ रोख",
+  "BANK": "बँक",
+  "OWNER_POCKET": "मालकाचा खिसा",
+  "VOIDED": "रद्द",
+  "CHARGEBACK": "चार्जबॅक",
+  "REFUND": "परतावा",
+  "MONTH_CLOSE": "महिना बंद",
+  "PETTY_CASH_COUNT_VARIANCE": "किरकोळ रोख मोजणीतील फरक",
+  "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त"
 }

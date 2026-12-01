@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { CircleCheck } from 'lucide-react'
 import { withToggled } from '../../utils/setToggle'
 import { useQuery } from '@tanstack/react-query'
-import type { StaffMember } from '../../api/userApi'
 import { payrollApi } from '../../api/payrollApi'
-import type { GeneratePayrollRequest, PendingDiscrepancy } from '../../api/payrollApi'
+import type { GeneratePayrollRequest, PayableStaffMember, PendingDiscrepancy } from '../../api/payrollApi'
 import { Modal } from '../../components/Modal'
 import { LoadingButton } from '../../components/LoadingButton'
 import { StatusBadge } from '../../components/StatusBadge'
@@ -17,7 +16,7 @@ import { roleLabel } from '../../constants/labels'
 
 interface ReviewModalProps {
   form: GeneratePayrollRequest
-  selectedStaff: StaffMember | undefined
+  selectedStaff: PayableStaffMember | undefined
   pumpId: number
   formError: string | null
   isPending: boolean

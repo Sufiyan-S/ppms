@@ -200,7 +200,32 @@
     "needProduct": "Product",
     "needQuantity": "Quantity",
     "needCost": "Cost price",
-    "needDate": "Delivery date"
+    "needDate": "Delivery date",
+    "gst": {
+      "toggle": "This bill shows GST (claim input tax)",
+      "pumpGstinMissing": "Add the pump's GSTIN in Setup → GST details before recording GST on a purchase.",
+      "supplierName": "Supplier name",
+      "supplierGstin": "Supplier GSTIN",
+      "invoiceDate": "Bill date",
+      "taxableValue": "Taxable value",
+      "taxableValueHelp": "The value before GST. Left empty, it is the total cost.",
+      "rate": "GST rate",
+      "rateOption": "{{rate}}%",
+      "taxTitle": "GST on this bill",
+      "cgst": "CGST",
+      "sgst": "SGST",
+      "igst": "IGST",
+      "billTotal": "Bill total with GST",
+      "sameStateNote": "Supplier is in the same state as the pump, so the GST splits into CGST and SGST.",
+      "otherStateNote": "Supplier is in another state, so the GST is IGST.",
+      "need": {
+        "supplierName": "Supplier name",
+        "supplierGstin": "Valid supplier GSTIN",
+        "invoiceDate": "Bill date",
+        "taxableValue": "Taxable value",
+        "invoiceNumber": "Invoice reference (bill number)"
+      }
+    }
   },
   "stockInTab": {
     "costPerUnit": "Cost/Unit",
@@ -208,7 +233,7 @@
     "invoice": "Invoice",
     "productFallback": "Product #{{id}}",
     "record": "Record Stock Delivery",
-    "onlyManagers": "Only Managers, Admins, and Owners can record deliveries.",
+    "onlyOwnerOrAdmin": "Only Owners and Admins can record deliveries.",
     "recent": "Recent Deliveries",
     "emptyTitle": "No deliveries recorded yet",
     "emptySubtitle": "Record stock deliveries using the button above.",
@@ -257,7 +282,9 @@
     "needDate": "Sale date",
     "recordedAs": "Recorded as",
     "price": "Price",
-    "priceFromHistory": "Resolved from price history"
+    "priceFromHistory": "Resolved from price history",
+    "salePrice": "Price per unit",
+    "salePriceHelp": "Leave empty to use the price in effect on that day. A different price is recorded in the audit log."
   },
   "sellPicker": {
     "subtitle": "Choose the product the customer is buying.",
@@ -270,6 +297,9 @@
     "notSet": "Not set",
     "newPrice": "New price per unit",
     "help": "Applies to sales from now on. Past sales keep their price.",
+    "effectiveFrom": "Effective from (optional)",
+    "effectiveFromHelp": "Leave empty for sales from now on. Pick an earlier day to record the price a past sale was made at; sales already recorded keep their price.",
+    "belowCost": "This is below the newest stock's buying cost of {{cost}} per unit. You can still save it.",
     "firstPrice": "First selling price for this product",
     "up": "Up {{amount}} from {{current}}",
     "down": "Down {{amount}} from {{current}}",

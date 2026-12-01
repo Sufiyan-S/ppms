@@ -1,10 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
-import { initI18n } from '../i18n'
+import { afterEach, vi } from 'vitest'
+
+// Test files share one browser environment per worker; a fresh module registry keeps mocks and module state from leaking between files.
+vi.resetModules()
 
 // Tests render the real English resources, so text and role-name queries match what English users see.
-await initI18n('en')
+const { initI18nWithAllEnglish } = await import('./initI18nWithAllEnglish')
+await initI18nWithAllEnglish()
 
 // jsdom does not implement scrolling.
 Element.prototype.scrollIntoView = function scrollIntoView() {}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -13,9 +13,14 @@ import { BackToLogin } from './BackToLogin'
 
 export default function ResetPasswordPage() {
   const { t } = useTranslation('auth')
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const token = searchParams.get('token') ?? ''
+  const [token] = useState(() => searchParams.get('token') ?? '')
+
+  // Keeps the one-time token out of the browser history, bookmarks and the Referer of later requests.
+  useEffect(() => {
+    if (searchParams.has('token')) setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')

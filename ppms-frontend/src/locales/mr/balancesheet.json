@@ -77,7 +77,13 @@
     "regenerating": "पुन्हा तयार होत आहे…",
     "regenerate": "पुन्हा तयार करा",
     "openShifts_one": "{{count}} शिफ्ट अजून चालू आहे — या शीटमध्ये फक्त बंद शिफ्ट आहेत.",
-    "openShifts_other": "{{count}} शिफ्ट अजून चालू आहेत — या शीटमध्ये फक्त बंद शिफ्ट आहेत."
+    "openShifts_other": "{{count}} शिफ्ट अजून चालू आहेत — या शीटमध्ये फक्त बंद शिफ्ट आहेत.",
+    "changes": {
+      "title": "शीट बनल्यानंतरचे बदल",
+      "dipNet": "डिप नफा/तोटा",
+      "productProfit": "उत्पादन विक्रीचा नफा",
+      "expenses": "खर्च"
+    }
   },
   "summary": {
     "title": "रोख आणि विक्री सारांश",
@@ -101,16 +107,20 @@
     "grossProfit": "ढोबळ नफा",
     "productSalesProfit": "उत्पादन विक्री नफा",
     "expenses": "खर्च",
+    "bankCharges": "MDR / बँक शुल्क",
     "dipPl": "डिप नफा/तोटा",
     "netProfit": "निव्वळ नफा",
-    "ownerOnly": "हिशोबाचा तपशील (खर्च, नफा, नफा/तोटा) फक्त मालक आणि ॲडमिन पाहू शकतात."
+    "dayNetProfit": "निव्वळ नफा (बुडीत कर्ज निर्लेखनापूर्वी)",
+    "ownerOnly": "हिशोबाचा तपशील (खर्च, नफा, नफा/तोटा) फक्त मालक आणि ॲडमिन पाहू शकतात.",
+    "chargebacks": "चार्जबॅक व परतावे"
   },
   "fuel": {
     "title": "इंधनाचा तपशील",
     "caption": "इंधनाचा तपशील",
     "region": "इंधन सारांश",
     "viewShifts": "{{fuel}} शिफ्ट पाहा",
-    "shiftsLink": "शिफ्ट"
+    "shiftsLink": "शिफ्ट",
+    "deliveryShortage": "इनव्हॉइसपेक्षा {{litres}} कमी"
   },
   "shifts": {
     "title": "शिफ्टचा तपशील",
@@ -199,6 +209,9 @@
     "caption": "डिजिटल पेमेंट सेटलमेंट",
     "settled": "सेटल",
     "recordedOnDate": "या तारखेला नोंदवले",
-    "recordedBy": "{{name}} यांनी"
+    "recordedBy": "{{name}} यांनी",
+    "chargesAndNet": "· शुल्क {{charges}} · निव्वळ {{net}}",
+    "bankChargesOnDate": "या सेटलमेंटवरील MDR / बँक शुल्क:",
+    "chargebacksOnDate": "या दिवशीचे चार्जबॅक व परतावे:"
   }
 }

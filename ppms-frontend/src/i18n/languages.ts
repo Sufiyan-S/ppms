@@ -25,18 +25,25 @@ export const NAMESPACES = [
   'calibration',
   'documents',
   'credit',
+  'collections',
   'settlements',
+  'suppliers',
+  'reconciliation',
   'payroll',
   'setup',
   'dashboard',
   'approvals',
   'notifications',
   'reports',
+  'radar',
   'balancesheet',
+  'dayclose',
   'audit',
   'superadmin',
   'portal',
 ] as const
+
+export type AppNamespace = (typeof NAMESPACES)[number]
 
 /** The language picked on the sign-in page, before anyone is signed in. */
 export const LANGUAGE_STORAGE_KEY = 'ppms_language'

@@ -2,7 +2,11 @@ package com.ppms.ancillary;
 
 import com.ppms.common.dto.PageRequests;
 import com.ppms.common.dto.PagedResponse;
+import com.ppms.common.idempotency.IdempotencyService;
+import com.ppms.common.idempotency.IdempotentRequest;
+import com.ppms.user.CostVisibility;
 import com.ppms.user.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,9 +26,9 @@ import java.util.List;
  *
  * Role rules:
  * - Product management (create/update/status/price): OWNER, ADMIN only
- * - Stock deliveries: OWNER, ADMIN, MANAGER
+ * - Stock deliveries: OWNER, ADMIN (a stock-in needs its purchase cost)
  * - Sales: OWNER, ADMIN, MANAGER
- * - Read endpoints: any authenticated user (guards applied per endpoint)
+ * - Read endpoints: any authenticated user (guards applied per endpoint); purchase cost only for OWNER, ADMIN
  */
 @Slf4j
 @RestController
@@ -39,6 +43,7 @@ public class AncillaryProductController {
     private final AncillaryProductAccessService accessService;
     private final AncillaryProductQueryService queryService;
     private final AncillaryInventoryWorkflowService workflowService;
+    private final IdempotencyService idempotencyService;
 
     // ── Product catalog ───────────────────────────────────────────────────────
 
@@ -48,8 +53,11 @@ public class AncillaryProductController {
      * Each product includes the current selling price (null if not set).
      */
     @GetMapping("/{pumpId}/ancillary/products")
-    public ResponseEntity<List<AncillaryProductResponse>> getProducts(@PathVariable Long pumpId) {
-        return ResponseEntity.ok(queryService.getProducts(pumpId));
+    public ResponseEntity<List<AncillaryProductResponse>> getProducts(
+            @PathVariable Long pumpId,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(CostVisibility.hideCostInListUnlessAllowed(currentUser,
+                queryService.getProducts(pumpId), AncillaryProductResponse::withoutCost));
     }
 
     /**
@@ -157,10 +165,10 @@ public class AncillaryProductController {
     /**
      * POST /api/pumps/{pumpId}/ancillary/products/{id}/deliveries
      * Records a stock-in batch. Creates an inventory lot for FIFO tracking.
-     * Owner/Admin/Manager.
+     * Owner/Admin only, since every stock-in carries its purchase cost.
      */
     @PostMapping("/{pumpId}/ancillary/products/{id}/deliveries")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ResponseEntity<AncillaryStockDelivery> recordDelivery(
             @PathVariable Long pumpId,
             @PathVariable Long id,
@@ -187,9 +195,11 @@ public class AncillaryProductController {
     public ResponseEntity<PagedResponse<AncillaryStockDelivery>> getDeliveries(
             @PathVariable Long pumpId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
-        return ResponseEntity.ok(PagedResponse.of(
-                deliveryRepository.findByPumpIdOrderByDeliveryDateDescCreatedAtDesc(pumpId, PageRequests.of(page, size))));
+            @RequestParam(defaultValue = "50") int size,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(CostVisibility.hideCostInPageUnlessAllowed(currentUser, PagedResponse.of(
+                deliveryRepository.findByPumpIdOrderByDeliveryDateDescCreatedAtDesc(pumpId, PageRequests.of(page, size))),
+                AncillaryStockDelivery::withoutCost));
     }
 
     // ── Counter sales ─────────────────────────────────────────────────────────
@@ -205,14 +215,22 @@ public class AncillaryProductController {
      * 3. Stock must be sufficient — rejected if not enough units available.
      * 4. CREDIT sales require clientName.
      * 5. Only OWNER, ADMIN, MANAGER can record sales.
+     * An Idempotency-Key header makes a resend after a timeout return the first sale instead of recording two.
      */
     @PostMapping("/{pumpId}/ancillary/sales")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'MANAGER')")
-    public ResponseEntity<AncillarySaleResponse> recordSale(
+    public ResponseEntity<?> recordSale(
             @PathVariable Long pumpId,
             @Valid @RequestBody RecordAncillarySaleRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
             @AuthenticationPrincipal User currentUser) {
+        return idempotencyService.runOnce(IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, request),
+                () -> recordSaleOnce(pumpId, request, currentUser));
+    }
 
+    private ResponseEntity<AncillarySaleResponse> recordSaleOnce(Long pumpId, RecordAncillarySaleRequest request,
+                                                                 User currentUser) {
         AncillaryInventoryWorkflowService.SaleResult result = workflowService.recordSale(pumpId, request, currentUser);
         AncillaryProduct product = result.getProduct();
         AncillarySale sale = result.getSale();
@@ -235,22 +253,26 @@ public class AncillaryProductController {
      * Business rules enforced:
      * 1. Only OWNER and ADMIN are allowed (managers cannot backfill).
      * 2. saleDate must be strictly before today (IST).
-     * 3. The selling price is resolved automatically from the product's price history.
+     * 3. The selling price is resolved from the product's price history unless one is given (audit-logged when different).
      * 4. At least one active lot must have been delivered on or before saleDate.
      * 5. Total available units across those historical lots must cover the requested quantity.
+     * An Idempotency-Key header makes a resend after a timeout return the first sale instead of recording two.
      */
     @PostMapping("/{pumpId}/ancillary/sales/backfill")
     @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
-    public ResponseEntity<AncillarySaleResponse> backfillSale(
+    public ResponseEntity<?> backfillSale(
             @PathVariable Long pumpId,
             @Valid @RequestBody BackfillSaleRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey,
+            HttpServletRequest httpRequest,
             @AuthenticationPrincipal User currentUser) {
-
-        AncillaryInventoryWorkflowService.SaleResult result = workflowService.backfillSale(pumpId, request, currentUser);
-        AncillaryProduct product = result.getProduct();
-        AncillarySale sale = result.getSale();
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(queryService.toSaleResponse(sale, product));
+        return idempotencyService.runOnce(IdempotentRequest.of(currentUser.getId(), idempotencyKey, httpRequest, request),
+                () -> {
+                    AncillaryInventoryWorkflowService.SaleResult result =
+                            workflowService.backfillSale(pumpId, request, currentUser);
+                    return ResponseEntity.status(HttpStatus.CREATED)
+                            .body(queryService.toSaleResponse(result.getSale(), result.getProduct()));
+                });
     }
 
     /**
@@ -272,15 +294,17 @@ public class AncillaryProductController {
      * GET /api/pumps/{pumpId}/ancillary/products/{id}/lots
      * Returns all ACTIVE FIFO lots for the product in consumption order (oldest first).
      * Exhausted lots are excluded — the dialog only shows remaining stock.
-     * Any authenticated user can view this.
+     * Any authenticated user can view this; the cost price only reaches OWNER and ADMIN.
      */
     @GetMapping("/{pumpId}/ancillary/products/{id}/lots")
     public ResponseEntity<List<AncillaryLotDetailResponse>> getActiveLots(
             @PathVariable Long pumpId,
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @AuthenticationPrincipal User currentUser) {
 
         accessService.requireProductForPump(id, pumpId);
-        return ResponseEntity.ok(queryService.getActiveLots(id));
+        return ResponseEntity.ok(CostVisibility.hideCostInListUnlessAllowed(currentUser,
+                queryService.getActiveLots(id), AncillaryLotDetailResponse::withoutCost));
     }
 
     /**
