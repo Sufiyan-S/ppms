@@ -29,17 +29,6 @@
         <appender-ref ref="CONSOLE"/>
     </root>
 
-    <!-- Prod also writes logging.file.name (rolled at 10 MB, kept 7 days), so logs outlive a recreated container. -->
-    <springProfile name="prod">
-        <property name="FILE_LOG_PATTERN" value="${LOG_LINE_PATTERN}"/>
-        <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
-        <property name="LOG_FILE" value="${LOG_FILE:-${LOG_PATH:-${LOG_TEMP:-${java.io.tmpdir:-/tmp}}}/spring.log}"/>
-        <include resource="org/springframework/boot/logging/logback/file-appender.xml"/>
-        <root level="INFO">
-            <appender-ref ref="FILE"/>
-        </root>
-    </springProfile>
-
     <!-- Reduce noise from Spring internals -->
     <logger name="org.springframework.security" level="WARN"/>
     <logger name="org.hibernate.SQL" level="WARN"/>
