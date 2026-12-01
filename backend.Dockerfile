@@ -38,7 +38,6 @@ ENV JAVA_HOME=/opt/java \
 
 COPY --from=runtime /javaruntime /opt/java
 
-# UID 1000 matches the host "ubuntu" user that owns the mounted log directory.
 RUN addgroup -S -g 1000 app && adduser -S -u 1000 -G app -H app
 
 WORKDIR /app
@@ -48,7 +47,6 @@ COPY --from=layers /build/extracted/dependencies/ ./
 COPY --from=layers /build/extracted/spring-boot-loader/ ./
 COPY --from=layers /build/extracted/snapshot-dependencies/ ./
 COPY --from=layers /build/extracted/application/ ./
-RUN mkdir -p /app/logs && chown -R app:app /app/logs
 
 USER app
 

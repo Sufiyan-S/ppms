@@ -16,7 +16,6 @@ Expected structure:
 │   └── duckdns.sh
 ├── backups/
 ├── logs/
-│   ├── backend/
 │   └── nginx/
 ├── ppms-backend/
 └── ppms-frontend/
@@ -47,7 +46,6 @@ sudo mkdir -p /home/ubuntu/ppms
 sudo mkdir -p /home/ubuntu/postgres-data
 sudo mkdir -p /home/ubuntu/backups
 sudo mkdir -p /home/ubuntu/ppms/backups
-sudo mkdir -p /home/ubuntu/ppms/logs/backend
 sudo mkdir -p /home/ubuntu/ppms/logs/nginx
 sudo chown -R ubuntu:ubuntu /home/ubuntu/ppms /home/ubuntu/postgres-data /home/ubuntu/backups
 
@@ -154,7 +152,7 @@ sudo docker compose logs -f backend
 sudo docker compose logs -f nginx
 sudo docker compose ps
 sudo docker exec -it ppms-postgres pg_isready -U ppms_user -d ppms
-sudo docker exec -it ppms-backend curl -fsS http://127.0.0.1:8080/actuator/health
+sudo docker exec -it ppms-backend wget -qO- http://127.0.0.1:8080/actuator/health
 
 Reminder
 --------
