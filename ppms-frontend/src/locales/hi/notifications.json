@@ -47,6 +47,8 @@
     "CREDIT_PORTAL_LOCKED": "बैलेंस पेज लॉक हुआ",
     "CREDIT_CLIENT_PHONE_CHANGED": "ग्राहक का फ़ोन बदला",
     "PETTY_CASH_COUNT_VARIANCE": "छोटी नकदी गिनती में अंतर",
-    "SHIFT_CASH_DISCREPANCY": "शिफ्ट नकद कम या ज़्यादा"
+    "SHIFT_CASH_DISCREPANCY": "शिफ्ट नकद कम या ज़्यादा",
+    "METER_ADJUSTMENT_REQUESTED": "मंज़ूरी के लिए मीटर बदलाव",
+    "DIP_CHECK_VARIANCE": "डिप जाँच में अंतर"
   }
 }

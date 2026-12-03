@@ -14,12 +14,16 @@ vi.mock('../../api/approvalApi', () => ({ approvalApi: { getPending: vi.fn(), de
 const expense: ApprovalItem = {
   kind: 'EXPENSE', id: 7, amount: 1200, itemDate: '2026-11-20', submittedByName: 'Ravi Manager',
   submittedAt: new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(), category: 'MAINTENANCE',
-  clientId: null, clientName: null, note: 'Compressor repair', litres: null, nozzleLabel: null, blockedReason: null, blockedReasonCode: null, blockedReasonParams: {},
+  clientId: null, clientName: null, note: 'Compressor repair', litres: null, nozzleLabel: null,
+  adjustmentType: null, previousReading: null, oldMeterFinalReading: null, newReading: null, newMeterMaxValue: null, dipCheck: null,
+  blockedReason: null, blockedReasonCode: null, blockedReasonParams: {},
 }
 const payment: ApprovalItem = {
   kind: 'CREDIT_PAYMENT', id: 12, amount: 5000, itemDate: '2026-11-22', submittedByName: 'Ravi Manager',
   submittedAt: new Date(Date.now() - 5 * 3_600_000).toISOString(), category: null,
-  clientId: 40, clientName: 'Sharma Transport', note: null, litres: null, nozzleLabel: null, blockedReason: null, blockedReasonCode: null, blockedReasonParams: {},
+  clientId: 40, clientName: 'Sharma Transport', note: null, litres: null, nozzleLabel: null,
+  adjustmentType: null, previousReading: null, oldMeterFinalReading: null, newReading: null, newMeterMaxValue: null, dipCheck: null,
+  blockedReason: null, blockedReasonCode: null, blockedReasonParams: {},
 }
 const ownPayment: ApprovalItem = {
   ...payment, id: 13, amount: 800, clientName: 'Gupta Logistics',
@@ -182,12 +186,17 @@ describe('ApprovalsPage on a phone', () => {
     expect(screen.getAllByTestId('approval-card')[0]).toHaveClass('bg-info-bg')
   })
 
-  it('shows a manager meter adjustment with its nozzle and unbilled litres, and approves it', async () => {
+  it('shows a manager meter reset with the litres dispensed after the last close and its dip check, and approves it', async () => {
     const user = userEvent.setup()
     const meter: ApprovalItem = {
-      kind: 'METER_ADJUSTMENT', id: 9, amount: 1250, itemDate: '2026-11-26', submittedByName: 'Ravi Manager',
+      kind: 'METER_ADJUSTMENT', id: 9, amount: null, itemDate: '2026-11-26', submittedByName: 'Ravi Manager',
       submittedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), category: 'PETROL', clientId: null, clientName: null,
       note: 'Meter ran during power cut', litres: 12.5, nozzleLabel: 'DU 1 · Nozzle #2',
+      adjustmentType: 'RESET', previousReading: 1000, oldMeterFinalReading: 1012.5, newReading: 0, newMeterMaxValue: null,
+      dipCheck: {
+        id: 4, tankIdentifier: 'T-1', measuredQuantity: 4987.5, expectedStock: 5000, variance: -12.5, dipTolerance: 50,
+        status: 'WITHIN_TOLERANCE',
+      },
       blockedReason: null, blockedReasonCode: null, blockedReasonParams: {},
     }
     vi.mocked(approvalApi.getPending).mockResolvedValue([meter])
@@ -196,9 +205,13 @@ describe('ApprovalsPage on a phone', () => {
     })
     renderApprovals('/dashboard/approvals?kind=meter')
 
-    expect(await screen.findByText('DU 1 · Nozzle #2 · Petrol · 12.5 L unbilled')).toBeInTheDocument()
+    expect(await screen.findByText('DU 1 · Nozzle #2 · Petrol · Meter reset to 0')).toBeInTheDocument()
+    expect(screen.getByText('12.50 L dispensed after the last shift closed')).toBeInTheDocument()
+    expect(screen.getByText('Old meter ended at 1,012.5 · next shift starts at 0')).toBeInTheDocument()
+    expect(screen.getByText('Dip of T-1: 4,987.50 L measured, 5,000.00 L expected, −12.50 L variance')).toBeInTheDocument()
+    expect(within(screen.getByTestId('approval-card')).queryByText(/₹/)).not.toBeInTheDocument()
     expect(screen.getByText(/^Meter adjustment · Ravi Manager/)).toBeInTheDocument()
-    await user.click(screen.getByRole('checkbox', { name: 'Select meter adjustment DU 1 · Nozzle #2 · Petrol · 12.5 L unbilled ₹1,250.00' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Select meter adjustment DU 1 · Nozzle #2 · Petrol · Meter reset to 0' }))
     await user.click(screen.getByRole('button', { name: 'Approve selected' }))
 
     expect(approvalApi.decide).toHaveBeenCalledWith(3, [{ kind: 'METER_ADJUSTMENT', id: 9 }], 'APPROVED', undefined)

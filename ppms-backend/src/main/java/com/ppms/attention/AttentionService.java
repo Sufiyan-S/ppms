@@ -1,5 +1,7 @@
 package com.ppms.attention;
 
+import com.ppms.adjustment.MeterAdjustmentStatus;
+import com.ppms.adjustment.NozzleReadingAdjustmentRepository;
 import com.ppms.cash.CashDropRepository;
 import com.ppms.cash.CashDropService;
 import com.ppms.common.exception.EntityType;
@@ -119,6 +121,7 @@ public class AttentionService {
     private final ShortageClaimQueryService shortageClaimQueryService;
     private final CashDropService cashDropService;
     private final DayCloseRepository dayCloseRepository;
+    private final NozzleReadingAdjustmentRepository meterAdjustmentRepository;
     private final BusinessClock businessClock;
 
     /** The pump's items with the credit aging they were built from. */
@@ -195,18 +198,25 @@ public class AttentionService {
         }
     }
 
+    /** The amount is the money of the expenses and credit payments; meter adjustments only add to the count. */
     private void addPendingApprovals(List<AttentionItem> items, Item item, Long pumpId, List<CreditPayment> payments) {
         long expenseCount = expenseRepository.countByPumpIdAndApprovalStatus(pumpId, ExpenseApprovalStatus.PENDING_APPROVAL);
         BigDecimal expenseAmount = expenseRepository.sumAmountByPumpIdAndApprovalStatus(pumpId, ExpenseApprovalStatus.PENDING_APPROVAL);
-        long total = expenseCount + payments.size();
+        long adjustmentCount = meterAdjustmentRepository.countByPumpIdAndStatus(pumpId, MeterAdjustmentStatus.PENDING_APPROVAL);
+        long total = expenseCount + payments.size() + adjustmentCount;
         if (total == 0) {
             return;
         }
-        BigDecimal amount = sumOf(List.of(expenseAmount,
+        BigDecimal amount = adjustmentCount == total ? null : sumOf(List.of(expenseAmount,
                 sumOf(payments.stream().map(CreditPayment::getAmount).toList())));
         String waiting = " waiting for your approval";
         CodedText reason;
-        if (payments.isEmpty()) {
+        if (adjustmentCount == total) {
+            reason = counted(ServerTextCodes.ATTENTION_PENDING_METER_ADJUSTMENTS, adjustmentCount,
+                    plural(adjustmentCount, "meter adjustment") + waiting);
+        } else if (adjustmentCount > 0) {
+            reason = counted(ServerTextCodes.ATTENTION_PENDING_APPROVAL_ITEMS, total, plural(total, "item") + waiting);
+        } else if (payments.isEmpty()) {
             reason = counted(ServerTextCodes.ATTENTION_PENDING_EXPENSES, expenseCount, plural(expenseCount, "expense") + waiting);
         } else if (expenseCount == 0) {
             reason = counted(ServerTextCodes.ATTENTION_PENDING_CREDIT_PAYMENTS, payments.size(),

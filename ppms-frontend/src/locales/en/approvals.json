@@ -40,7 +40,7 @@
     "expenseName": "Expense {{amount}}",
     "paymentName": "Payment {{amount}}",
     "notSaved": "not saved",
-    "meterName": "Meter adjustment {{amount}}"
+    "meterName": "Meter adjustment"
   },
   "errors": {
     "approveFailed": "Could not approve the selected items",
@@ -69,8 +69,8 @@
     "decide": "Decision",
     "approveItem": "Approve {{name}} {{amount}}",
     "rejectItem": "Reject {{name}} {{amount}}",
-    "meterItem": "{{nozzle}} · {{fuel}} · {{litres}} L unbilled",
-    "selectMeter": "Select meter adjustment {{name}} {{amount}}"
+    "meterItem": "{{nozzle}} · {{fuel}} · {{type}}",
+    "selectMeter": "Select meter adjustment {{name}}"
   },
   "waiting": {
     "justNow": "just now",
@@ -80,5 +80,11 @@
     "hours_other": "{{count}} hours",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days"
+  },
+  "meter": {
+    "dispensed": "{{litres}} dispensed after the last shift closed",
+    "readings": "Old meter ended at {{oldFinal}} · next shift starts at {{newStart}}",
+    "readingsWithMax": "Old meter ended at {{oldFinal}} · next shift starts at {{newStart}} · new maximum {{max}}",
+    "dip": "Dip of {{tank}}: {{measured}} measured, {{expected}} expected, {{variance}} variance"
   }
 }

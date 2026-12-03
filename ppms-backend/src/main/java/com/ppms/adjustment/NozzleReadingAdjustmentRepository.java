@@ -30,6 +30,8 @@ public interface NozzleReadingAdjustmentRepository extends JpaRepository<NozzleR
 
     boolean existsByNozzleIdAndStatus(Long nozzleId, MeterAdjustmentStatus status);
 
+    long countByPumpIdAndStatus(Long pumpId, MeterAdjustmentStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM NozzleReadingAdjustment a WHERE a.id = :id")
     Optional<NozzleReadingAdjustment> findByIdForUpdate(@Param("id") Long id);

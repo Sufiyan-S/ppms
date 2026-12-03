@@ -9,11 +9,12 @@ import com.ppms.common.exception.ResourceNotFoundException;
 import com.ppms.common.time.BusinessClock;
 import com.ppms.dayclose.ClosedDayGuard;
 import com.ppms.expense.ExpenseApprovalStatus;
-import com.ppms.fuel.GlobalFuelPrice;
-import com.ppms.fuel.GlobalFuelPriceRepository;
+import com.ppms.inventory.DipCheckResponse;
+import com.ppms.inventory.InventoryWorkflowService;
 import com.ppms.inventory.LotConsumption;
 import com.ppms.inventory.LotConsumptionRepository;
 import com.ppms.inventory.LotConsumptionSource;
+import com.ppms.inventory.RecordDipCheckRequest;
 import com.ppms.inventory.TankLotConsumptionService;
 import com.ppms.pump.Nozzle;
 import com.ppms.pump.UndergroundTank;
@@ -47,18 +48,20 @@ public class NozzleAdjustmentService {
     private final LotConsumptionRepository lotConsumptionRepository;
     private final BalanceSheetStalenessService balanceSheetStalenessService;
     private final ClosedDayGuard closedDayGuard;
-    private final GlobalFuelPriceRepository fuelPriceRepository;
     private final AuditService auditService;
+    private final InventoryWorkflowService inventoryWorkflowService;
+    private final AdjustmentDipChecks adjustmentDipChecks;
+    private final MeterAdjustmentRequestAlert meterAdjustmentRequestAlert;
 
     // ── Meter reading adjustment ──────────────────────────────────────────────
 
     /**
-     * Records a meter reading adjustment (RESET or CUSTOM_READING) on a nozzle with no shift running on it; the
-     * nozzle row is locked for the whole adjustment.
+     * Records a meter reset or replacement on a nozzle with no shift running on it, with the dip check of the nozzle's
+     * tank taken at the same time; the nozzle row is locked for the whole adjustment.
      *
-     * Moving the meter back is an Owner/Admin correction and is applied at once. Moving it forward means fuel left
-     * the nozzle without a sale: the gap is recorded as unbilled litres valued at today's price and drawn from the
-     * nozzle's tank as a drain. An Owner/Admin applies it at once; a manager's request waits for one to approve it.
+     * The old meter's final reading tells how many litres it counted after the last shift closed; those are shown to
+     * the owner, never taken from tank stock, since the dip check sets the true stock. An Owner/Admin's adjustment is
+     * applied at once; a manager's waits for one to approve it, and they are notified.
      */
     @Transactional
     public NozzleReadingAdjustment recordReadingAdjustment(
@@ -67,15 +70,19 @@ public class NozzleAdjustmentService {
         closedDayGuard.requireTodayOpen(pumpId);
         Nozzle nozzle = supportService.requireAdjustableNozzle(pumpId, nozzleId);
         String type = supportService.validateAdjustmentType(req.getAdjustmentType());
+        requireDipOfNozzleTank(nozzle, req.getDipCheck());
+        if (adjustmentRepository.existsByNozzleIdAndStatus(nozzleId, MeterAdjustmentStatus.PENDING_APPROVAL)) {
+            throw new BusinessException(ErrorCodes.METER_ADJUSTMENT_ALREADY_PENDING, Map.of(),
+                    "A meter adjustment for this nozzle is already waiting for approval.");
+        }
 
         BigDecimal previousReading = nozzle.getLastReading();
-        BigDecimal newReading = supportService.resolveNewReading(type, req.getNewReading());
-        boolean forward = newReading.compareTo(previousReading) > 0;
-        boolean ownerOrAdmin = isOwnerOrAdmin(currentUser);
-        if (!forward && !ownerOrAdmin) {
-            throw new BusinessException(ErrorCodes.ADJUSTMENT_OWNER_OR_ADMIN_ONLY, Map.of(),
-                    "Only Owner or Admin can record reading adjustments and dip entries.");
-        }
+        BigDecimal oldMeterFinalReading = req.getOldMeterFinalReading().setScale(3, RoundingMode.HALF_UP);
+        BigDecimal dispensedAfterLastClose = supportService.dispensedAfterLastClose(nozzle, oldMeterFinalReading);
+        BigDecimal newReading = supportService.resolveNewReading(type, req.getNewMeterStartReading());
+        BigDecimal newMeterMaxValue = NozzleAdjustmentSupportService.METER_REPLACED.equals(type)
+                && req.getNewMeterMaxValue() != null ? req.getNewMeterMaxValue().setScale(3, RoundingMode.HALF_UP) : null;
+        supportService.requireStartBelowMax(newReading, newMeterMaxValue != null ? newMeterMaxValue : nozzle.getMaxMeterValue());
 
         NozzleReadingAdjustment adjustment = NozzleReadingAdjustment.builder()
                 .pumpId(pumpId)
@@ -83,45 +90,40 @@ public class NozzleAdjustmentService {
                 .adjustmentType(type)
                 .fuelType(nozzle.getFuelType().name())
                 .previousReading(previousReading)
+                .oldMeterFinalReading(oldMeterFinalReading)
+                .dispensedAfterLastClose(dispensedAfterLastClose)
                 .newReading(newReading)
+                .newMeterMaxValue(newMeterMaxValue)
                 .reason(req.getReason().trim())
                 .recordedByUserId(currentUser.getId())
                 .build();
 
-        if (!forward) {
-            moveMeter(pumpId, nozzle, adjustment);
-            NozzleReadingAdjustment saved = adjustmentRepository.save(adjustment);
-            auditService.log(pumpId, AuditAction.METER_READING_ADJUSTED, "NozzleReadingAdjustment",
-                    saved.getId().toString(), "Nozzle " + nozzleId + " meter moved back " + previousReading + " → "
-                            + newReading + " (" + type + "), reason=" + saved.getReason(), currentUser);
-            return saved;
-        }
-
-        if (adjustmentRepository.existsByNozzleIdAndStatus(nozzleId, MeterAdjustmentStatus.PENDING_APPROVAL)) {
-            throw new BusinessException(ErrorCodes.METER_ADJUSTMENT_ALREADY_PENDING, Map.of(),
-                    "A meter adjustment for this nozzle is already waiting for approval.");
-        }
-        valueUnbilledLitres(pumpId, nozzle, adjustment);
-        if (!ownerOrAdmin) {
+        if (!isOwnerOrAdmin(currentUser)) {
+            DipCheckResponse dipCheck = inventoryWorkflowService.recordDipCheck(pumpId, req.getDipCheck(), currentUser);
+            adjustment.setDipCheckId(dipCheck.getId());
             adjustment.setStatus(MeterAdjustmentStatus.PENDING_APPROVAL);
             NozzleReadingAdjustment saved = adjustmentRepository.save(adjustment);
             auditService.log(pumpId, AuditAction.METER_ADJUSTMENT_REQUESTED, "NozzleReadingAdjustment",
-                    saved.getId().toString(), describeForward(saved), currentUser);
-            log.info("Meter adjustment requested: nozzle={}, {} → {}, unbilled={} L, by={}",
-                    nozzleId, previousReading, newReading, saved.getUnbilledLitres(), currentUser.getId());
+                    saved.getId().toString(), describe(saved), currentUser);
+            meterAdjustmentRequestAlert.notifyRequested(saved, nozzle, currentUser);
+            log.info("Meter adjustment requested: nozzle={}, type={}, final={}, dispensedAfterLastClose={} L, next start={}, dipCheck={}, by={}",
+                    nozzleId, type, oldMeterFinalReading, dispensedAfterLastClose, newReading, dipCheck.getId(),
+                    currentUser.getId());
             return saved;
         }
 
-        applyForward(pumpId, nozzle, adjustment, currentUser);
+        applyMeterChange(pumpId, nozzle, adjustment);
+        // Dipped after the meter change, so a stale balance sheet names the meter change as its reason.
+        adjustment.setDipCheckId(inventoryWorkflowService.recordDipCheck(pumpId, req.getDipCheck(), currentUser).getId());
         NozzleReadingAdjustment saved = adjustmentRepository.save(adjustment);
         auditService.log(pumpId, AuditAction.METER_READING_ADJUSTED, "NozzleReadingAdjustment",
-                saved.getId().toString(), describeForward(saved), currentUser);
+                saved.getId().toString(), describe(saved), currentUser);
         return saved;
     }
 
     /**
-     * An Owner or Admin approves or rejects a manager's forward adjustment. Approval applies it as if the reviewer
-     * had recorded it, provided the nozzle still shows the reading the request started from.
+     * An Owner or Admin approves or rejects a manager's meter adjustment. Approval applies it as if the reviewer had
+     * recorded it, provided the nozzle still shows the reading the request started from.
      */
     @Transactional
     public void review(Long pumpId, Long adjustmentId, ExpenseApprovalStatus action, String reason, User reviewer) {
@@ -146,7 +148,7 @@ public class NozzleAdjustmentService {
             adjustment.setReviewReason(reviewReason);
             adjustmentRepository.save(adjustment);
             auditService.log(pumpId, AuditAction.METER_ADJUSTMENT_REJECTED, "NozzleReadingAdjustment",
-                    adjustmentId.toString(), describeForward(adjustment) + ", rejected: " + reviewReason, reviewer);
+                    adjustmentId.toString(), describe(adjustment) + ", rejected: " + reviewReason, reviewer);
             return;
         }
 
@@ -160,76 +162,71 @@ public class NozzleAdjustmentService {
                             + nozzle.getLastReading().toPlainString()
                             + " since this adjustment was asked for. Ask for a new adjustment.");
         }
-        valueUnbilledLitres(pumpId, nozzle, adjustment);
-        applyForward(pumpId, nozzle, adjustment, reviewer);
+        supportService.requireStartBelowMax(adjustment.getNewReading(),
+                adjustment.getNewMeterMaxValue() != null ? adjustment.getNewMeterMaxValue() : nozzle.getMaxMeterValue());
+        adjustment.setStatus(MeterAdjustmentStatus.APPLIED);
+        adjustment.setReviewedByUserId(reviewer.getId());
+        adjustment.setReviewedAt(businessClock.now());
+        applyMeterChange(pumpId, nozzle, adjustment);
         adjustment.setReviewReason(reviewReason);
         adjustmentRepository.save(adjustment);
         auditService.log(pumpId, AuditAction.METER_ADJUSTMENT_APPROVED, "NozzleReadingAdjustment",
-                adjustmentId.toString(), describeForward(adjustment), reviewer);
+                adjustmentId.toString(), describe(adjustment), reviewer);
     }
 
     public List<NozzleReadingAdjustment> pendingAdjustments(Long pumpId) {
         return adjustmentRepository.findByPumpIdAndStatusOrderByCreatedAtAsc(pumpId, MeterAdjustmentStatus.PENDING_APPROVAL);
     }
 
-    private void valueUnbilledLitres(Long pumpId, Nozzle nozzle, NozzleReadingAdjustment adjustment) {
-        BigDecimal litres = adjustment.getNewReading().subtract(adjustment.getPreviousReading())
-                .setScale(3, RoundingMode.HALF_UP);
-        BigDecimal price = fuelPriceRepository.findCurrentPricesForPump(pumpId).stream()
-                .filter(current -> current.getFuelType() == nozzle.getFuelType())
-                .map(GlobalFuelPrice::getPricePerUnit)
-                .findFirst()
-                .orElseThrow(() -> new BusinessException(ErrorCodes.METER_ADJUSTMENT_NO_PRICE,
-                        Map.of("fuelTypeCode", nozzle.getFuelType().name()),
-                        "There is no current price for " + nozzle.getFuelType()
-                                + ", so the unbilled litres cannot be valued."));
-        adjustment.setUnbilledLitres(litres);
-        adjustment.setPricePerLitre(price);
-        adjustment.setUnbilledValue(litres.multiply(price).setScale(2, RoundingMode.HALF_UP));
-    }
-
-    /** Draws the unbilled litres from the nozzle's tank as a drain, so stock and wet-stock checks stay right. */
-    private void applyForward(Long pumpId, Nozzle nozzle, NozzleReadingAdjustment adjustment, User approver) {
+    private static void requireDipOfNozzleTank(Nozzle nozzle, RecordDipCheckRequest dipCheck) {
         if (nozzle.getTankId() == null) {
             throw new BusinessException(ErrorCodes.METER_ADJUSTMENT_NO_TANK, Map.of(),
-                    "This nozzle is not linked to a tank, so its unbilled litres cannot be taken from stock.");
+                    "This nozzle is not linked to a tank, so the dip check its meter change needs cannot be taken.");
         }
-        UndergroundTank tank = tankRepository.findByIdForUpdate(nozzle.getTankId())
-                .orElseThrow(() -> new ResourceNotFoundException(EntityType.TANK, "Tank not found"));
-        FuelDipEntry drain = drainFromTank(pumpId, tank, adjustment.getUnbilledLitres(),
-                "Unbilled meter gap on nozzle " + nozzle.getId() + ": " + adjustment.getReason(), approver);
-        adjustment.setFuelDipEntryId(drain.getId());
-        adjustment.setStatus(MeterAdjustmentStatus.APPLIED);
-        adjustment.setReviewedByUserId(approver.getId());
-        adjustment.setReviewedAt(businessClock.now());
-        moveMeter(pumpId, nozzle, adjustment);
+        if (!nozzle.getTankId().equals(dipCheck.getTankId())) {
+            throw new BusinessException(ErrorCodes.METER_ADJUSTMENT_DIP_WRONG_TANK, Map.of(),
+                    "The dip check sent with a meter adjustment must be of the tank the nozzle draws from.");
+        }
     }
 
-    /** The nozzle's last reading becomes the start reading of its next shift. */
-    private void moveMeter(Long pumpId, Nozzle nozzle, NozzleReadingAdjustment adjustment) {
+    /**
+     * The nozzle's last reading becomes the start reading of its next shift, and a replaced meter's maximum its new
+     * maximum. Tank stock does not move: the dip check taken with the adjustment sets it.
+     */
+    private void applyMeterChange(Long pumpId, Nozzle nozzle, NozzleReadingAdjustment adjustment) {
         nozzle.setLastReading(adjustment.getNewReading());
+        if (adjustment.getNewMeterMaxValue() != null) {
+            nozzle.setMaxMeterValue(adjustment.getNewMeterMaxValue());
+        }
         supportService.saveNozzle(nozzle);
         balanceSheetStalenessService.markDaySheetsStale(pumpId, List.of(businessClock.today()),
                 StaleReasons.meterAmended(nozzle.getId()));
-        log.info("Meter reading adjusted: nozzle={}, type={}, {} → {}, unbilled={} L",
+        log.info("Meter adjusted: nozzle={}, type={}, last={}, final={}, dispensedAfterLastClose={} L, next start={}, max={}",
                 nozzle.getId(), adjustment.getAdjustmentType(), adjustment.getPreviousReading(),
-                adjustment.getNewReading(), adjustment.getUnbilledLitres());
+                adjustment.getOldMeterFinalReading(), adjustment.getDispensedAfterLastClose(), adjustment.getNewReading(),
+                nozzle.getMaxMeterValue());
     }
 
-    private static String describeForward(NozzleReadingAdjustment adjustment) {
-        return "Nozzle " + adjustment.getNozzleId() + " meter moved forward " + adjustment.getPreviousReading() + " → "
-                + adjustment.getNewReading() + ": " + adjustment.getUnbilledLitres() + " L unbilled worth ₹"
-                + adjustment.getUnbilledValue() + " at ₹" + adjustment.getPricePerLitre() + "/L, reason="
-                + adjustment.getReason();
+    private static String describe(NozzleReadingAdjustment adjustment) {
+        return "Nozzle " + adjustment.getNozzleId() + " meter " + adjustment.getAdjustmentType() + ": last reading "
+                + adjustment.getPreviousReading() + ", old meter ended at " + adjustment.getOldMeterFinalReading() + " ("
+                + adjustment.getDispensedAfterLastClose() + " L dispensed after the last shift closed), next shift starts at "
+                + adjustment.getNewReading()
+                + (adjustment.getNewMeterMaxValue() != null ? ", new maximum " + adjustment.getNewMeterMaxValue() : "")
+                + ", reason=" + adjustment.getReason() + ", dip check #" + adjustment.getDipCheckId();
     }
 
     private static boolean isOwnerOrAdmin(User user) {
         return user.getRole() == UserRole.OWNER || user.getRole() == UserRole.ADMIN;
     }
 
-    public List<NozzleReadingAdjustment> getAdjustments(Long pumpId, Long nozzleId) {
+    public List<ReadingAdjustmentResponse> getAdjustments(Long pumpId, Long nozzleId) {
         supportService.requireNozzleForPump(pumpId, nozzleId);
-        return adjustmentRepository.findByNozzleIdOrderByCreatedAtDesc(nozzleId);
+        List<NozzleReadingAdjustment> adjustments = adjustmentRepository.findByNozzleIdOrderByCreatedAtDesc(nozzleId);
+        Map<Long, AdjustmentDipCheck> dipCheckById = adjustmentDipChecks.byDipCheckId(adjustments);
+        return adjustments.stream()
+                .map(adjustment -> new ReadingAdjustmentResponse(adjustment, dipCheckById.get(adjustment.getDipCheckId())))
+                .toList();
     }
 
     // ── Fuel dip entry ────────────────────────────────────────────────────────

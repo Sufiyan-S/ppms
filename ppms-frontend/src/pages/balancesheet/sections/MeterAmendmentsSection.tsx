@@ -52,7 +52,7 @@ export function MeterAmendmentsSection({ detail }: { detail: BalanceSheetDetail 
               </Td>
               <Td>
                 <span className="text-xs font-medium text-ink-2">
-                  {a.adjustmentType === 'RESET' ? t('meter.resetToZero') : t('meter.custom')}
+                  {t(a.adjustmentType === 'RESET' ? 'meter.resetToZero' : a.adjustmentType === 'METER_REPLACED' ? 'meter.replaced' : 'meter.custom')}
                 </span>
               </Td>
               <Td right><span className="font-mono text-ink-2">{formatReading(a.previousReading)}</span></Td>

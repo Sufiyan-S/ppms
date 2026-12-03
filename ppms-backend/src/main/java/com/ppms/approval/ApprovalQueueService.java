@@ -1,5 +1,7 @@
 package com.ppms.approval;
 
+import com.ppms.adjustment.AdjustmentDipCheck;
+import com.ppms.adjustment.AdjustmentDipChecks;
 import com.ppms.adjustment.NozzleAdjustmentService;
 import com.ppms.adjustment.NozzleReadingAdjustment;
 import com.ppms.common.exception.BusinessException;
@@ -37,7 +39,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Expenses, credit payments and managers' forward meter adjustments waiting for an Owner or Admin, in one list. A bulk decision runs every item through
+ * Expenses, credit payments and managers' meter adjustments waiting for an Owner or Admin, in one list. A bulk decision runs every item through
  * its own approval service, each in its own transaction, so one refused item does not undo the others.
  */
 @Slf4j
@@ -58,6 +60,7 @@ public class ApprovalQueueService {
     private final NozzleAdjustmentService meterAdjustmentService;
     private final NozzleRepository nozzleRepository;
     private final DispensaryUnitRepository duRepository;
+    private final AdjustmentDipChecks adjustmentDipChecks;
 
     @Transactional(readOnly = true)
     public List<ApprovalItemResponse> pendingItems(Long pumpId, User currentUser) {
@@ -81,7 +84,7 @@ public class ApprovalQueueService {
             items.add(new ApprovalItemResponse(ApprovalKind.EXPENSE, expense.getId(), expense.getAmount(),
                     expense.getExpenseDate(), userNameById.get(submitterOf(expense)),
                     expense.getSubmittedAt() != null ? expense.getSubmittedAt() : expense.getCreatedAt(),
-                    expense.getCategory().name(), null, null, expense.getDescription(), null, null, Map.of(), null, null));
+                    expense.getCategory().name(), null, null, expense.getDescription(), null, null, Map.of(), null, null, null, null, null, null, null, null));
         }
         for (CreditPayment payment : payments) {
             boolean ownPayment = payment.getRecordedById().equals(currentUser.getId()) && !payment.isPostDatedCheque();
@@ -90,7 +93,7 @@ public class ApprovalQueueService {
                     null, payment.getClientId(), clientNameById.get(payment.getClientId()), payment.getNotes(),
                     ownPayment ? OWN_PAYMENT_REASON.text() : null,
                     ownPayment ? OWN_PAYMENT_REASON.code() : null,
-                    ownPayment ? OWN_PAYMENT_REASON.params() : Map.of(), null, null));
+                    ownPayment ? OWN_PAYMENT_REASON.params() : Map.of(), null, null, null, null, null, null, null, null));
         }
         items.addAll(meterAdjustmentItems(adjustments, userNameById));
         items.sort(Comparator.comparing(ApprovalItemResponse::submittedAt,
@@ -138,12 +141,16 @@ public class ApprovalQueueService {
         }
         Map<Long, String> labelByNozzleId = nozzleLabels(adjustments.stream()
                 .map(NozzleReadingAdjustment::getNozzleId).collect(Collectors.toSet()));
+        Map<Long, AdjustmentDipCheck> dipCheckById = adjustmentDipChecks.byDipCheckId(adjustments);
         return adjustments.stream()
                 .map(adjustment -> new ApprovalItemResponse(ApprovalKind.METER_ADJUSTMENT, adjustment.getId(),
-                        adjustment.getUnbilledValue(), adjustment.getCreatedAt().toLocalDate(),
+                        null, adjustment.getCreatedAt().toLocalDate(),
                         userNameById.get(adjustment.getRecordedByUserId()), adjustment.getCreatedAt(),
                         adjustment.getFuelType(), null, null, adjustment.getReason(), null, null, Map.of(),
-                        adjustment.getUnbilledLitres(), labelByNozzleId.get(adjustment.getNozzleId())))
+                        adjustment.getDispensedAfterLastClose(), labelByNozzleId.get(adjustment.getNozzleId()),
+                        adjustment.getAdjustmentType(), adjustment.getPreviousReading(),
+                        adjustment.getOldMeterFinalReading(), adjustment.getNewReading(),
+                        adjustment.getNewMeterMaxValue(), dipCheckById.get(adjustment.getDipCheckId())))
                 .toList();
     }
 

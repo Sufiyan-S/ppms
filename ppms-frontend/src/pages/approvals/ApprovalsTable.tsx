@@ -7,8 +7,7 @@ import type { DataTableColumn } from '../../components/DataTable'
 import { MoneyText } from '../../components/AmountText'
 import { useIsPhone } from '../../hooks/useIsPhone'
 import { formatIstDate } from '../../utils/date'
-import { formatCurrency } from '../../utils/format'
-import { approvalKey, itemName, waitingFor } from './approvalFormat'
+import { amountText, approvalKey, itemName, meterDetails, waitingFor } from './approvalFormat'
 
 interface ApprovalsTableProps {
   items: ApprovalItem[]
@@ -33,10 +32,16 @@ function kindText(t: TFunction<'approvals'>, item: ApprovalItem) {
 }
 
 function selectLabel(t: TFunction<'approvals'>, item: ApprovalItem) {
-  return t(SELECT_LABEL_KEY[item.kind], { name: itemName(item), amount: formatCurrency(item.amount) })
+  return t(SELECT_LABEL_KEY[item.kind], { name: itemName(item), amount: amountText(item) })
 }
 
-type CheckboxProps = Pick<ApprovalsTableProps, 'selectedKeys' | 'onToggle'> & { item: ApprovalItem }
+function MeterDetails({ item }: { item: ApprovalItem }) {
+  return meterDetails(item).map(line => (
+    <span key={line} className="block text-xs font-normal text-ink-2">{line}</span>
+  ))
+}
+
+type CheckboxProps =Pick<ApprovalsTableProps, 'selectedKeys' | 'onToggle'> & { item: ApprovalItem }
 
 function ItemCheckbox({ item, selectedKeys, onToggle, ...props }: CheckboxProps & { 'aria-label'?: string }) {
   return (
@@ -54,7 +59,7 @@ function ItemCheckbox({ item, selectedKeys, onToggle, ...props }: CheckboxProps 
 /** Phones show each item as a card with its own Approve and Reject buttons instead of nine narrow columns. */
 function ApprovalCardRow({ item, now, isDeciding, onApprove, onReject, ...selection }: Omit<ApprovalsTableProps, 'items' | 'onToggleAll'> & { item: ApprovalItem }) {
   const { t } = useTranslation(['approvals', 'common'])
-  const nameAndAmount = { name: itemName(item), amount: formatCurrency(item.amount) }
+  const nameAndAmount = { name: itemName(item), amount: amountText(item) }
   const details = [kindText(t, item), item.submittedByName, waitingFor(item.submittedAt, now), formatIstDate(item.itemDate)].filter(Boolean)
   return (
     <tr data-testid="approval-card" className={selection.selectedKeys.has(approvalKey(item)) ? 'bg-info-bg' : undefined}>
@@ -66,6 +71,7 @@ function ApprovalCardRow({ item, now, isDeciding, onApprove, onReject, ...select
           </label>
           <span className="min-w-0 flex-1">
             <span className="block font-medium text-ink">{itemName(item)}</span>
+            <MeterDetails item={item} />
             <span className="block text-xs text-ink-3">{details.join(' · ')}</span>
             {item.note && <span className="mt-1 block text-xs text-ink-2">{item.note}</span>}
             {item.blockedReason && <span className="mt-1 block text-xs text-warn">{blockedReasonText(item)}</span>}
@@ -124,6 +130,7 @@ export function ApprovalsTable({ items, selectedKeys, now, isDeciding, onToggle,
       cell: item => (
         <span className="font-medium text-ink">
           {itemName(item)}
+          <MeterDetails item={item} />
           {item.blockedReason && <span className="block text-xs font-normal text-warn">{blockedReasonText(item)}</span>}
         </span>
       ),

@@ -47,6 +47,8 @@
     "CREDIT_PORTAL_LOCKED": "Balance page locked",
     "CREDIT_CLIENT_PHONE_CHANGED": "Client phone changed",
     "PETTY_CASH_COUNT_VARIANCE": "Petty cash count difference",
-    "SHIFT_CASH_DISCREPANCY": "Shift cash short or excess"
+    "SHIFT_CASH_DISCREPANCY": "Shift cash short or excess",
+    "METER_ADJUSTMENT_REQUESTED": "Meter change to approve",
+    "DIP_CHECK_VARIANCE": "Dip check variance"
   }
 }

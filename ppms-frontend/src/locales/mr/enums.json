@@ -332,6 +332,14 @@
     "SHIFT_CASH_DISCREPANCY": {
       "title": "शिफ्ट रोख {{discrepancyTypeCode}}",
       "message": "{{operatorName}} यांची शिफ्ट {{shiftName}} ({{shiftDate}}) ₹{{amount}} {{discrepancyTypeCode}} राहून बंद झाली."
+    },
+    "METER_ADJUSTMENT_REQUESTED": {
+      "title": "मंजुरीसाठी मीटर बदल",
+      "message": "{{requestedByName}} यांनी नोझल #{{nozzleNumber}} ({{fuelTypeCode}}) च्या मीटर बदलाची मंजुरी मागितली: {{adjustmentTypeCode}}, मागील शिफ्ट बंद झाल्यानंतर {{dispensedAfterLastClose}} L निघाले."
+    },
+    "DIP_CHECK_VARIANCE": {
+      "title": "डिप तपासणीत फरक",
+      "message": "टाकी '{{tankIdentifier}}' च्या डिप तपासणीत अपेक्षित {{expected}} L च्या तुलनेत {{variance}} L फरक आढळला, जो {{tolerance}} L मर्यादेपेक्षा जास्त आहे."
     }
   },
   "serverTexts": {
@@ -447,7 +455,11 @@
     "ATTENTION_STOCK_SHORTFALL_other": "स्टॉक शून्याखाली गेला: {{count}} शिफ्टनी टाक्यांपेक्षा {{litres}} L जास्त विकले — राहिलेली डिलिव्हरी नोंदवा",
     "STALE_CREDIT_ACCOUNT_CHANGED": "ही शीट बनल्यानंतर उधार ग्राहक #{{clientId}} साठी क्रेडिट नोट, निर्लेखन, डिपॉझिट किंवा ॲडव्हान्स परतावा नोंदवला.",
     "STALE_EXPENSE_VOIDED": "ही शीट बनल्यानंतर खर्च #{{expenseId}} रद्द केला.",
-    "STALE_CHARGEBACK_RECORDED": "ही शीट बनल्यानंतर चार्जबॅक किंवा परतावा #{{chargebackId}} नोंदवला."
+    "STALE_CHARGEBACK_RECORDED": "ही शीट बनल्यानंतर चार्जबॅक किंवा परतावा #{{chargebackId}} नोंदवला.",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_one": "{{count}} मीटर दुरुस्ती तुमच्या मंजुरीच्या प्रतीक्षेत",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_other": "{{count}} मीटर दुरुस्त्या तुमच्या मंजुरीच्या प्रतीक्षेत",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_one": "{{count}} बाब तुमच्या मंजुरीच्या प्रतीक्षेत",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_other": "{{count}} बाबी तुमच्या मंजुरीच्या प्रतीक्षेत"
   },
   "WET_STOCK_LOSS": "मर्यादेपेक्षा जास्त इंधन तोटा",
   "RAISED": "दावा केला",
@@ -499,5 +511,7 @@
   "REFUND": "परतावा",
   "MONTH_CLOSE": "महिना बंद",
   "PETTY_CASH_COUNT_VARIANCE": "किरकोळ रोख मोजणीतील फरक",
-  "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त"
+  "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त",
+  "RESET": "मीटर 0 वर रीसेट",
+  "METER_REPLACED": "मीटर बदलला"
 }

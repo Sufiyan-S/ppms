@@ -1,7 +1,10 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { dipApi } from '../../../api/dipApi'
+import { inventoryApi } from '../../../api/inventoryApi'
 import { pumpApi } from '../../../api/pumpApi'
+import { userApi } from '../../../api/userApi'
 import type { PumpSummary, TankInfo } from '../../../api/pumpApi'
 import type { DUOption, NozzleDetail } from '../../../types/shift'
 import { renderWithProviders } from '../../../test/renderWithProviders'
@@ -10,7 +13,9 @@ import { NozzleContent } from './NozzleContent'
 vi.mock('../../../api/pumpApi', () => ({
   pumpApi: { getDUs: vi.fn(), getTanks: vi.fn(), updateNozzleStatus: vi.fn(), createDU: vi.fn(), updateMaxDuCount: vi.fn() },
 }))
-vi.mock('../../../api/dipApi', () => ({ dipApi: { recordAdjustment: vi.fn(), recordDip: vi.fn() } }))
+vi.mock('../../../api/dipApi', () => ({ dipApi: { recordAdjustment: vi.fn(), recordDip: vi.fn(), getAdjustments: vi.fn() } }))
+vi.mock('../../../api/inventoryApi', () => ({ inventoryApi: { getTankStocks: vi.fn(), getOpenShiftNozzles: vi.fn() } }))
+vi.mock('../../../api/userApi', () => ({ userApi: { getStaff: vi.fn() } }))
 
 const nozzle = (id: number, nozzleNumber: number, fuelType: NozzleDetail['fuelType'], tankId: number | null, status = 'ACTIVE'): NozzleDetail =>
   ({ id, nozzleNumber, fuelType, lastReading: 12345.678, maxMeterValue: 99_999_999.999, tankId, status })
@@ -33,6 +38,13 @@ describe('NozzleContent', () => {
   beforeEach(() => {
     vi.mocked(pumpApi.getDUs).mockResolvedValue([du])
     vi.mocked(pumpApi.getTanks).mockResolvedValue(tanks)
+    vi.mocked(inventoryApi.getTankStocks).mockResolvedValue([{
+      tankId: 11, tankIdentifier: 'Petrol Tank 1', fuelType: 'PETROL', capacity: 20000, currentStock: 5000,
+      stockPercentage: 25, lowStock: false, dipTolerance: 0, pumpId: 3,
+    }])
+    vi.mocked(inventoryApi.getOpenShiftNozzles).mockResolvedValue([])
+    vi.mocked(dipApi.getAdjustments).mockResolvedValue([])
+    vi.mocked(userApi.getStaff).mockResolvedValue([])
   })
 
   it('shows each DU as a card with its number, status and nozzle count', async () => {
@@ -73,7 +85,7 @@ describe('NozzleContent', () => {
     await user.click(within(tile).getByRole('button', { name: 'Actions for nozzle #1' }))
     await user.click(screen.getByRole('menuitem', { name: new RegExp(action) }))
 
-    expect(screen.getByRole('heading', { name: panelTitle })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: panelTitle })).toBeInTheDocument()
   })
 
   it('opens the add nozzle form from the DU card', async () => {

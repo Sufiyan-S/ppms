@@ -80,6 +80,9 @@ services:
   nginx:
     # Built from ppms/frontend.Dockerfile: nginx with the frontend files inside.
     image: ppms-web:latest
+    build:
+      context: /home/ubuntu/ppms/ppms-frontend
+      dockerfile: /home/ubuntu/ppms/frontend.Dockerfile
     container_name: ppms-nginx
     restart: always
     env_file:

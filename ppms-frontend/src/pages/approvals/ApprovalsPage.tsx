@@ -51,8 +51,8 @@ export default function ApprovalsPage() {
 
   const shown = items.filter(item => matchesKind(item, kindFilter))
   const selected = shown.filter(item => selectedKeys.has(approvalKey(item)) && item.blockedReason === null)
-  const shownTotal = shown.reduce((sum, item) => sum + item.amount, 0)
-  const selectedTotal = selected.reduce((sum, item) => sum + item.amount, 0)
+  const shownTotal = shown.reduce((sum, item) => sum + (item.amount ?? 0), 0)
+  const selectedTotal = selected.reduce((sum, item) => sum + (item.amount ?? 0), 0)
 
   const decision = useMutation({
     mutationFn: ({ targets, action, reason }: { targets: ApprovalItem[]; action: 'APPROVED' | 'REJECTED'; reason?: string }) =>
@@ -170,7 +170,7 @@ export default function ApprovalsPage() {
       {rejectTargets && (
         <RejectReasonDialog
           title={t('rejectDialog.title', { count: rejectTargets.length })}
-          subtitle={t('rejectDialog.subtitle', { amount: formatCurrency(rejectTargets.reduce((sum, item) => sum + item.amount, 0)) })}
+          subtitle={t('rejectDialog.subtitle', { amount: formatCurrency(rejectTargets.reduce((sum, item) => sum + (item.amount ?? 0), 0)) })}
           isPending={decision.isPending}
           error={rejectError}
           onConfirm={reason => decision.mutate({ targets: rejectTargets, action: 'REJECTED', reason })}

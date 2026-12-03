@@ -332,6 +332,14 @@
     "SHIFT_CASH_DISCREPANCY": {
       "title": "शिफ्ट नकद {{discrepancyTypeCode}}",
       "message": "{{operatorName}} की शिफ्ट {{shiftName}} ({{shiftDate}}) ₹{{amount}} {{discrepancyTypeCode}} के साथ बंद हुई।"
+    },
+    "METER_ADJUSTMENT_REQUESTED": {
+      "title": "मंज़ूरी के लिए मीटर बदलाव",
+      "message": "{{requestedByName}} ने नोज़ल #{{nozzleNumber}} ({{fuelTypeCode}}) के मीटर बदलाव की मंज़ूरी माँगी: {{adjustmentTypeCode}}, पिछली शिफ्ट बंद होने के बाद {{dispensedAfterLastClose}} L निकला।"
+    },
+    "DIP_CHECK_VARIANCE": {
+      "title": "डिप जाँच में अंतर",
+      "message": "टैंक '{{tankIdentifier}}' की डिप जाँच में अपेक्षित {{expected}} L के मुकाबले {{variance}} L अंतर मिला, जो {{tolerance}} L की सीमा से ज़्यादा है।"
     }
   },
   "serverTexts": {
@@ -447,7 +455,11 @@
     "ATTENTION_STOCK_SHORTFALL_other": "स्टॉक शून्य से नीचे गया: {{count}} शिफ्टों ने टैंकों से {{litres}} L अधिक बेचा — छूटी हुई डिलीवरी दर्ज करें",
     "STALE_CREDIT_ACCOUNT_CHANGED": "यह शीट बनने के बाद उधार ग्राहक #{{clientId}} के लिए क्रेडिट नोट, बट्टे खाते, डिपॉज़िट या एडवांस वापसी दर्ज हुई।",
     "STALE_EXPENSE_VOIDED": "यह शीट बनने के बाद खर्च #{{expenseId}} रद्द किया गया।",
-    "STALE_CHARGEBACK_RECORDED": "यह शीट बनने के बाद चार्जबैक या रिफ़ंड #{{chargebackId}} दर्ज हुआ।"
+    "STALE_CHARGEBACK_RECORDED": "यह शीट बनने के बाद चार्जबैक या रिफ़ंड #{{chargebackId}} दर्ज हुआ।",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_one": "{{count}} मीटर सुधार आपकी मंज़ूरी के इंतज़ार में",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_other": "{{count}} मीटर सुधार आपकी मंज़ूरी के इंतज़ार में",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_one": "{{count}} चीज़ आपकी मंज़ूरी के इंतज़ार में",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_other": "{{count}} चीज़ें आपकी मंज़ूरी के इंतज़ार में"
   },
   "WET_STOCK_LOSS": "सीमा से ज़्यादा ईंधन नुकसान",
   "RAISED": "दावा किया",
@@ -499,5 +511,7 @@
   "REFUND": "रिफ़ंड",
   "MONTH_CLOSE": "महीना बंद",
   "PETTY_CASH_COUNT_VARIANCE": "छोटी नकदी गिनती में अंतर",
-  "SHIFT_CASH_DISCREPANCY": "शिफ्ट नकद कम या ज़्यादा"
+  "SHIFT_CASH_DISCREPANCY": "शिफ्ट नकद कम या ज़्यादा",
+  "RESET": "मीटर 0 पर रीसेट",
+  "METER_REPLACED": "मीटर बदला गया"
 }

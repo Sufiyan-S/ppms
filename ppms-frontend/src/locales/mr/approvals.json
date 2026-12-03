@@ -40,7 +40,7 @@
     "expenseName": "खर्च {{amount}}",
     "paymentName": "पेमेंट {{amount}}",
     "notSaved": "सेव्ह झाले नाही",
-    "meterName": "मीटर दुरुस्ती {{amount}}"
+    "meterName": "मीटर दुरुस्ती"
   },
   "errors": {
     "approveFailed": "निवडलेल्या नोंदी मंजूर होऊ शकल्या नाहीत",
@@ -69,8 +69,8 @@
     "decide": "निर्णय",
     "approveItem": "मंजूर करा {{name}} {{amount}}",
     "rejectItem": "नाकारा {{name}} {{amount}}",
-    "meterItem": "{{nozzle}} · {{fuel}} · {{litres}} L बिलाशिवाय",
-    "selectMeter": "मीटर दुरुस्ती {{name}} {{amount}} निवडा"
+    "meterItem": "{{nozzle}} · {{fuel}} · {{type}}",
+    "selectMeter": "मीटर दुरुस्ती {{name}} निवडा"
   },
   "waiting": {
     "justNow": "आत्ताच",
@@ -80,5 +80,11 @@
     "hours_other": "{{count}} तास",
     "days_one": "{{count}} दिवस",
     "days_other": "{{count}} दिवस"
+  },
+  "meter": {
+    "dispensed": "मागील शिफ्ट बंद झाल्यानंतर {{litres}} निघाले",
+    "readings": "जुना मीटर {{oldFinal}} वर थांबला · पुढील शिफ्ट {{newStart}} पासून सुरू",
+    "readingsWithMax": "जुना मीटर {{oldFinal}} वर थांबला · पुढील शिफ्ट {{newStart}} पासून सुरू · नवीन कमाल रीडिंग {{max}}",
+    "dip": "{{tank}} ची डिप: {{measured}} मोजले, {{expected}} अपेक्षित, {{variance}} फरक"
   }
 }

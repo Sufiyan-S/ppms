@@ -1,7 +1,7 @@
 import {
   Droplets, AlertTriangle, FileText, Wrench,
   Clock, TrendingDown, IndianRupee, Package, Lock, Info, Truck, Vault, CalendarCheck, RotateCcw, MessageCircle,
-  BellRing, Handshake, Car, Radar, Landmark, Undo2, KeyRound, Phone,
+  BellRing, Handshake, Car, Radar, Landmark, Undo2, KeyRound, Phone, Gauge, Ruler,
 } from 'lucide-react'
 import type { LucideProps } from 'lucide-react'
 
@@ -35,6 +35,8 @@ export function NotificationTypeIcon({ type }: { type: string }) {
     case 'CREDIT_PORTAL_LOCKED':    return <KeyRound      {...base} className="text-bad flex-shrink-0 mt-0.5" />
     case 'CREDIT_CLIENT_PHONE_CHANGED': return <Phone     {...base} className="text-warn flex-shrink-0 mt-0.5" />
     case 'SETTLEMENT_OVERDUE':      return <Landmark      {...base} className="text-bad flex-shrink-0 mt-0.5" />
+    case 'METER_ADJUSTMENT_REQUESTED': return <Gauge    {...base} className="text-warn flex-shrink-0 mt-0.5" />
+    case 'DIP_CHECK_VARIANCE':      return <Ruler         {...base} className="text-bad flex-shrink-0 mt-0.5" />
     case 'AUTO_CLOSED_SHIFT':       return <Lock          {...base} className="text-ink-3 flex-shrink-0 mt-0.5" />
     default:                        return <Info          {...base} className="text-ink-3 flex-shrink-0 mt-0.5" />
   }

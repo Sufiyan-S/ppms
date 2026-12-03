@@ -90,7 +90,7 @@ public class BalanceSheetDetailResponse {
     private List<BsFuelLineResponse>        fuelLines;
     private List<BsShiftLineResponse>       shiftLines;
     /**
-     * Meter reading amendments (RESET / CUSTOM_READING) that occurred during this report period.
+     * Meter reading amendments (RESET / METER_REPLACED, or CUSTOM_READING on older rows) that occurred during this report period.
      * Informational only — no financial impact. Empty list when none occurred.
      */
     private List<MeterAmendmentLineResponse> meterAmendments;

@@ -16,11 +16,12 @@ class NotificationAudienceTest {
     }
 
     @Test
-    void managersReceiveEveryTypeExceptTheLeakageRadarSummaryAndBalancePageSecurityAlerts() {
+    void managersReceiveEveryTypeExceptTheLeakageRadarSummaryBalancePageSecurityAndOwnerChecksOnTheManager() {
         assertThat(NotificationAudience.typesVisibleTo(UserRole.MANAGER))
                 .doesNotContain(NotificationType.LEAKAGE_RADAR_WEEKLY, NotificationType.CREDIT_PORTAL_LOCKED,
-                        NotificationType.CREDIT_CLIENT_PHONE_CHANGED)
-                .hasSize(NotificationType.values().length - 3);
+                        NotificationType.CREDIT_CLIENT_PHONE_CHANGED, NotificationType.METER_ADJUSTMENT_REQUESTED,
+                        NotificationType.DIP_CHECK_VARIANCE)
+                .hasSize(NotificationType.values().length - 5);
     }
 
     @ParameterizedTest
@@ -37,5 +38,12 @@ class NotificationAudienceTest {
                 NotificationType.PRICE_STALE, NotificationType.PRICE_CHANGE_OPEN_SHIFT, NotificationType.CALIBRATION_DUE,
                 NotificationType.CALIBRATION_DUE_SOON, NotificationType.DOCUMENT_EXPIRING, NotificationType.SETTLEMENT_REMINDER,
                 NotificationType.SHIFT_CASH_DISCREPANCY);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"OPERATOR", "ACCOUNTANT", "MANAGER"})
+    void onlyOwnersAndAdminsReceiveMeterAdjustmentRequestsAndDipCheckVariances(UserRole role) {
+        assertThat(NotificationAudience.typesVisibleTo(role)).doesNotContain(
+                NotificationType.METER_ADJUSTMENT_REQUESTED, NotificationType.DIP_CHECK_VARIANCE);
     }
 }

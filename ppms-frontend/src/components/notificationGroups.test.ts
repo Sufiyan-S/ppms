@@ -68,6 +68,42 @@ describe('notificationText', () => {
     })
   })
 
+  it('tells an owner in Marathi which meter change waits and the litres dispensed after the last close', async () => {
+    await changeAppLanguage('mr')
+    const meterChange: Notification = {
+      ...reminder(9, '2026-11-23T12:30:00Z'),
+      type: 'METER_ADJUSTMENT_REQUESTED',
+      title: 'Meter Change to Approve',
+      message: 'Asha asked to reset the meter of nozzle #2 (PETROL): 12.500 L dispensed after the last shift closed.',
+      code: 'METER_ADJUSTMENT_REQUESTED',
+      params: {
+        requestedByName: 'Asha', nozzleNumber: 2, fuelTypeCode: 'PETROL', adjustmentTypeCode: 'RESET',
+        oldMeterFinalReading: '1012.500', newReading: '0.000', dispensedAfterLastClose: '12.500', adjustmentId: 60,
+      },
+    }
+
+    expect(notificationText(meterChange)).toEqual({
+      title: 'मंजुरीसाठी मीटर बदल',
+      message: 'Asha यांनी नोझल #2 (पेट्रोल) च्या मीटर बदलाची मंजुरी मागितली: मीटर 0 वर रीसेट, मागील शिफ्ट बंद झाल्यानंतर 12.500 L निघाले.',
+    })
+  })
+
+  it('shows a dip check variance in English with the tank and the litres beyond tolerance', () => {
+    const variance: Notification = {
+      ...reminder(10, '2026-11-23T12:30:00Z'),
+      type: 'DIP_CHECK_VARIANCE',
+      title: 'Dip Check Variance',
+      message: "Dip check of tank 'T-1' found -30.500 L against the 1000.000 L expected, beyond the 20 L tolerance.",
+      code: 'DIP_CHECK_VARIANCE',
+      params: { tankIdentifier: 'T-1', variance: '-30.500', measured: '969.500', expected: '1000.000', tolerance: '20', dipCheckId: 5 },
+    }
+
+    expect(notificationText(variance)).toEqual({
+      title: 'Dip Check Variance',
+      message: "Dip check of tank 'T-1' found -30.500 L against the 1000.000 L expected, beyond the 20 L tolerance.",
+    })
+  })
+
   it('falls back to the stored English for notifications saved without a code', async () => {
     await changeAppLanguage('mr')
     expect(notificationText(lowStock(null)).title).toBe('Low Tank Stock')

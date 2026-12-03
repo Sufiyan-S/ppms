@@ -63,5 +63,9 @@ public enum NotificationType {
     /** Fired once per petty cash count whose difference from the petty cash ledger is beyond the box's tolerance. */
     PETTY_CASH_COUNT_VARIANCE,
     /** Fired once per shift closed short or excess by more than the pump's shift cash alert amount. */
-    SHIFT_CASH_DISCREPANCY
+    SHIFT_CASH_DISCREPANCY,
+    /** Fired once per meter adjustment a manager asks for, for owners and admins only, who approve or reject it. */
+    METER_ADJUSTMENT_REQUESTED,
+    /** Fired once per dip check whose variance is beyond its tank's dip tolerance; owners and admins only. */
+    DIP_CHECK_VARIANCE
 }

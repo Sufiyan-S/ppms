@@ -332,6 +332,14 @@
     "SHIFT_CASH_DISCREPANCY": {
       "title": "Shift Cash {{discrepancyTypeCode}}",
       "message": "{{operatorName}}'s shift {{shiftName}} on {{shiftDate}} closed {{discrepancyTypeCode}} by ₹{{amount}}."
+    },
+    "METER_ADJUSTMENT_REQUESTED": {
+      "title": "Meter Change to Approve",
+      "message": "{{requestedByName}} asked for a meter change on nozzle #{{nozzleNumber}} ({{fuelTypeCode}}): {{adjustmentTypeCode}}, {{dispensedAfterLastClose}} L dispensed after the last shift closed."
+    },
+    "DIP_CHECK_VARIANCE": {
+      "title": "Dip Check Variance",
+      "message": "Dip check of tank '{{tankIdentifier}}' found {{variance}} L against the {{expected}} L expected, beyond the {{tolerance}} L tolerance."
     }
   },
   "serverTexts": {
@@ -447,7 +455,11 @@
     "ATTENTION_STOCK_SHORTFALL_other": "Stock went negative: {{count}} shifts sold {{litres}} L more than the tanks held — record the missing delivery",
     "STALE_CREDIT_ACCOUNT_CHANGED": "A credit note, write-off, deposit or advance refund was recorded for credit client #{{clientId}} after this sheet was generated.",
     "STALE_EXPENSE_VOIDED": "Expense #{{expenseId}} was voided after this sheet was generated.",
-    "STALE_CHARGEBACK_RECORDED": "Chargeback or refund #{{chargebackId}} was recorded after this sheet was generated."
+    "STALE_CHARGEBACK_RECORDED": "Chargeback or refund #{{chargebackId}} was recorded after this sheet was generated.",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_one": "{{count}} meter adjustment waiting for your approval",
+    "ATTENTION_PENDING_METER_ADJUSTMENTS_other": "{{count}} meter adjustments waiting for your approval",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_one": "{{count}} item waiting for your approval",
+    "ATTENTION_PENDING_APPROVAL_ITEMS_other": "{{count}} items waiting for your approval"
   },
   "WET_STOCK_LOSS": "Fuel loss above limit",
   "RAISED": "Raised",
@@ -499,5 +511,7 @@
   "REFUND": "Refund",
   "MONTH_CLOSE": "Month close",
   "PETTY_CASH_COUNT_VARIANCE": "Petty cash count difference",
-  "SHIFT_CASH_DISCREPANCY": "Shift cash short or excess"
+  "SHIFT_CASH_DISCREPANCY": "Shift cash short or excess",
+  "RESET": "Meter reset to 0",
+  "METER_REPLACED": "Meter replaced"
 }

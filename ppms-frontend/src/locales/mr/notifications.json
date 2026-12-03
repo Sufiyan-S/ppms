@@ -47,6 +47,8 @@
     "CREDIT_PORTAL_LOCKED": "शिल्लक पान लॉक झाले",
     "CREDIT_CLIENT_PHONE_CHANGED": "ग्राहकाचा फोन बदलला",
     "PETTY_CASH_COUNT_VARIANCE": "किरकोळ रोख मोजणीतील फरक",
-    "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त"
+    "SHIFT_CASH_DISCREPANCY": "शिफ्ट रोख कमी किंवा जास्त",
+    "METER_ADJUSTMENT_REQUESTED": "मंजुरीसाठी मीटर बदल",
+    "DIP_CHECK_VARIANCE": "डिप तपासणीत फरक"
   }
 }

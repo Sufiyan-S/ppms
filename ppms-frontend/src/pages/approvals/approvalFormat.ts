@@ -1,7 +1,8 @@
 import type { ApprovalItem } from '../../api/approvalApi'
 import { codeLabel } from '../../constants/labels'
 import { translateKey } from '../../i18n'
-import { formatCurrency } from '../../utils/format'
+import { formatNumberIn } from '../../i18n/format'
+import { formatCurrency, formatLitres, formatWithSign } from '../../utils/format'
 
 export function approvalKey(item: Pick<ApprovalItem, 'kind' | 'id'>) {
   return `${item.kind}-${item.id}`
@@ -36,15 +37,49 @@ export function matchesKind(item: ApprovalItem, filter: KindFilter) {
   return filter === 'all' || item.kind === KIND_OF_FILTER[filter]
 }
 
-/** An expense's category, a payment's client, or a meter adjustment's nozzle and unbilled litres. */
+/** An expense's category, a payment's client, or a meter adjustment's nozzle and type. */
 export function itemName(item: ApprovalItem): string {
   if (item.kind === 'EXPENSE') return codeLabel(item.category ?? '')
   if (item.kind === 'METER_ADJUSTMENT') {
     return translateKey('approvals:table.meterItem', {
-      nozzle: item.nozzleLabel ?? '—', fuel: codeLabel(item.category ?? ''), litres: item.litres ?? 0,
+      nozzle: item.nozzleLabel ?? '—', fuel: codeLabel(item.category ?? ''), type: codeLabel(item.adjustmentType ?? ''),
     })
   }
   return item.clientName ?? translateKey('approvals:table.clientNumber', { id: item.clientId })
+}
+
+/** The money an item moves; empty for a meter adjustment, which moves none. */
+export function amountText(item: ApprovalItem): string {
+  return item.amount === null ? '' : formatCurrency(item.amount)
+}
+
+function meterReading(value: number) {
+  return formatNumberIn(value, { maximumFractionDigits: 3 })
+}
+
+/** A meter adjustment's litres dispensed after the last close, its readings and its dip check; empty for other kinds. */
+export function meterDetails(item: ApprovalItem): string[] {
+  if (item.kind !== 'METER_ADJUSTMENT') return []
+  const lines: string[] = []
+  if (item.litres !== null) {
+    lines.push(translateKey('approvals:meter.dispensed', { litres: formatLitres(item.litres) }))
+  }
+  if (item.oldMeterFinalReading !== null && item.newReading !== null) {
+    lines.push(translateKey(item.newMeterMaxValue === null ? 'approvals:meter.readings' : 'approvals:meter.readingsWithMax', {
+      oldFinal: meterReading(item.oldMeterFinalReading),
+      newStart: meterReading(item.newReading),
+      max: item.newMeterMaxValue === null ? '' : meterReading(item.newMeterMaxValue),
+    }))
+  }
+  if (item.dipCheck) {
+    lines.push(translateKey('approvals:meter.dip', {
+      tank: item.dipCheck.tankIdentifier ?? '—',
+      measured: formatLitres(item.dipCheck.measuredQuantity),
+      expected: formatLitres(item.dipCheck.expectedStock),
+      variance: formatWithSign(item.dipCheck.variance, formatLitres),
+    }))
+  }
+  return lines
 }
 
 const OUTCOME_NAME_KEY: Record<ApprovalItem['kind'], string> = {
@@ -54,5 +89,5 @@ const OUTCOME_NAME_KEY: Record<ApprovalItem['kind'], string> = {
 }
 
 export function outcomeName(item: ApprovalItem): string {
-  return translateKey(OUTCOME_NAME_KEY[item.kind], { amount: formatCurrency(item.amount) })
+  return translateKey(OUTCOME_NAME_KEY[item.kind], { amount: amountText(item) })
 }

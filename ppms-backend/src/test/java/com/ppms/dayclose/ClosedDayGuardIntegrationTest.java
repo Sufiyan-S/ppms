@@ -108,7 +108,8 @@ class ClosedDayGuardIntegrationTest extends ApiIntegrationTest {
     void meterAmendmentsAndPriceChangesAreRefusedUntilTheDayIsReopened() throws Exception {
         refusedAsClosed(perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(),
                 setup.nozzle().getId()), setup.owner(),
-                Map.of("adjustmentType", "CUSTOM_READING", "newReading", new BigDecimal("1000.000"), "reason", "Meter replaced")));
+                Map.of("adjustmentType", "RESET", "oldMeterFinalReading", new BigDecimal("1000.000"), "reason", "Meter reset",
+                        "dipCheck", Map.of("tankId", setup.tank().getId(), "measuredQuantity", new BigDecimal("100")))));
         refusedAsClosed(setPrice());
 
         reopenToday();

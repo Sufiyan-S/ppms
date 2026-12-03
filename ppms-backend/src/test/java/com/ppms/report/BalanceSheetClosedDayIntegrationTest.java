@@ -77,9 +77,13 @@ class BalanceSheetClosedDayIntegrationTest extends ApiIntegrationTest {
                 .andExpect(status().is2xxSuccessful());
         sheetId = expectStaleThenRegenerate(sheetId, "STALE_SETTLEMENT_CHANGED");
 
+        BigDecimal stock = tankRepository.findById(setup.tank().getId()).orElseThrow().getCurrentStock();
+        BigDecimal lastReading = nozzleRepository.findById(setup.nozzle().getId()).orElseThrow().getLastReading();
         perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(), setup.nozzle().getId()),
-                setup.owner(), Map.of("adjustmentType", "CUSTOM_READING", "newReading", new BigDecimal("1010.000"),
-                        "reason", "Meter checked")).andExpect(status().is2xxSuccessful());
+                setup.owner(), Map.of("adjustmentType", "METER_REPLACED", "oldMeterFinalReading", lastReading,
+                        "newMeterStartReading", lastReading, "reason", "Meter replaced", "dipCheck",
+                        Map.of("tankId", setup.tank().getId(), "measuredQuantity", stock)))
+                .andExpect(status().is2xxSuccessful());
         sheetId = expectStaleThenRegenerate(sheetId, "STALE_METER_AMENDED");
 
         long shortShift = openShift();

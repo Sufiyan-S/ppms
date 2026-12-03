@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,7 +21,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** A forward meter adjustment is fuel that left without a sale: valued, drawn from the tank, and signed off by an Owner/Admin. */
+/**
+ * A meter reset or replacement comes with the old meter's final reading and a dip check of the nozzle's tank. It never
+ * moves tank stock; the dip check sets it. A manager's adjustment waits for an Owner/Admin, who is notified.
+ */
 class MeterAdjustmentIntegrationTest extends ApiIntegrationTest {
 
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -33,75 +38,134 @@ class MeterAdjustmentIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    void managersForwardAdjustmentWaitsForApprovalAndThenDrawsTheUnbilledLitresFromTheTank() throws Exception {
-        JsonNode requested = json(adjust(setup.manager(), "1050.000", "Meter ran during repair")
-                .andExpect(status().isCreated()));
+    void managersResetWaitsForApprovalNotifiesOnlyOwnersAndAdminsAndOnApprovalLeavesStockToTheDip() throws Exception {
+        JsonNode requested = json(adjust(setup.manager(), reset("1012.500", "4987.5")).andExpect(status().isCreated()));
 
         assertThat(requested.get("status").asText()).isEqualTo("PENDING_APPROVAL");
-        assertThat(requested.get("unbilledLitres").decimalValue()).isEqualByComparingTo("50.000");
-        assertThat(requested.get("unbilledValue").decimalValue()).isEqualByComparingTo("5000.00");
+        assertThat(requested.get("dispensedAfterLastClose").decimalValue()).isEqualByComparingTo("12.500");
         assertThat(lastReading()).isEqualByComparingTo("1000.000");
-        assertThat(tankStock()).isEqualByComparingTo("5000.000");
+        assertThat(tankStock()).isEqualByComparingTo("4987.500");
 
         JsonNode queued = pendingApproval(requested.get("id").asLong());
-        assertThat(queued.get("litres").decimalValue()).isEqualByComparingTo("50.000");
-        assertThat(queued.get("amount").decimalValue()).isEqualByComparingTo("5000.00");
+        assertThat(queued.get("adjustmentType").asText()).isEqualTo("RESET");
+        assertThat(queued.get("amount").isNull()).isTrue();
+        assertThat(queued.get("litres").decimalValue()).isEqualByComparingTo("12.500");
+        assertThat(queued.get("oldMeterFinalReading").decimalValue()).isEqualByComparingTo("1012.500");
         assertThat(queued.get("nozzleLabel").asText()).contains("Nozzle");
+        assertThat(queued.get("dipCheck").get("measuredQuantity").decimalValue()).isEqualByComparingTo("4987.5");
+        assertThat(queued.get("dipCheck").get("expectedStock").decimalValue()).isEqualByComparingTo("5000");
+        assertThat(queued.get("dipCheck").get("variance").decimalValue()).isEqualByComparingTo("-12.5");
+        assertThat(notificationTypes(setup.owner())).contains("METER_ADJUSTMENT_REQUESTED");
+        assertThat(notificationTypes(setup.admin())).contains("METER_ADJUSTMENT_REQUESTED");
+        assertThat(notificationTypes(setup.manager())).doesNotContain("METER_ADJUSTMENT_REQUESTED");
+        assertThat(notificationTypes(setup.operator())).doesNotContain("METER_ADJUSTMENT_REQUESTED");
+        assertThat(notificationTypes(setup.accountant())).doesNotContain("METER_ADJUSTMENT_REQUESTED");
 
-        decide(requested.get("id").asLong(), "APPROVED", null)
-                .andExpect(jsonPath("$.succeeded").value(1));
+        decide(requested.get("id").asLong(), "APPROVED", null).andExpect(jsonPath("$.succeeded").value(1));
 
-        assertThat(lastReading()).isEqualByComparingTo("1050.000");
-        assertThat(tankStock()).isEqualByComparingTo("4950.000");
-        Map<String, Object> applied = jdbcTemplate.queryForMap(
-                "SELECT status, reviewed_by_user_id, fuel_dip_entry_id FROM nozzle_reading_adjustments WHERE id = ?",
-                requested.get("id").asLong());
-        assertThat(applied.get("status")).isEqualTo("APPLIED");
-        assertThat(((Number) applied.get("reviewed_by_user_id")).longValue()).isEqualTo(setup.owner().getId());
-        assertThat(jdbcTemplate.queryForObject("SELECT litres_removed FROM fuel_dip_entries WHERE id = ?",
-                BigDecimal.class, applied.get("fuel_dip_entry_id"))).isEqualByComparingTo("50.000");
+        assertThat(lastReading()).isEqualByComparingTo("0");
+        assertThat(tankStock()).isEqualByComparingTo("4987.500");
+        assertThat(drainCount()).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT reviewed_by_user_id FROM nozzle_reading_adjustments WHERE id = ?",
+                Long.class, requested.get("id").asLong())).isEqualTo(setup.owner().getId());
         assertThat(auditActions()).contains("METER_ADJUSTMENT_REQUESTED", "METER_ADJUSTMENT_APPROVED");
     }
 
     @Test
-    void ownersForwardAdjustmentIsAppliedAtOnceWithItsDraw() throws Exception {
-        adjust(setup.owner(), "1020.000", "Counted on the dial").andExpect(status().isCreated())
+    void ownersReplacementIsAppliedAtOnceWithTheNewStartAndMaximumAndNeverDrainsTheTank() throws Exception {
+        Map<String, Object> body = reset("1000.000", "5000");
+        body.put("adjustmentType", "METER_REPLACED");
+        body.put("newMeterStartReading", new BigDecimal("500"));
+        body.put("newMeterMaxValue", new BigDecimal("999999.999"));
+        adjust(setup.owner(), body).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("APPLIED"))
-                .andExpect(jsonPath("$.unbilledLitres").value(20.0));
+                .andExpect(jsonPath("$.dispensedAfterLastClose").value(0.0));
 
-        assertThat(lastReading()).isEqualByComparingTo("1020.000");
-        assertThat(tankStock()).isEqualByComparingTo("4980.000");
-    }
-
-    @Test
-    void movingTheMeterBackStaysAnOwnerOrAdminCorrectionWithNoStockDraw() throws Exception {
-        adjust(setup.manager(), "900.000", "Typo").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("ADJUSTMENT_OWNER_OR_ADMIN_ONLY"));
-
-        adjust(setup.admin(), "900.000", "Typo").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("APPLIED"))
-                .andExpect(jsonPath("$.unbilledLitres").doesNotExist());
-
-        assertThat(lastReading()).isEqualByComparingTo("900.000");
+        assertThat(lastReading()).isEqualByComparingTo("500.000");
+        assertThat(jdbcTemplate.queryForObject("SELECT max_meter_value FROM nozzles WHERE id = ?", BigDecimal.class,
+                setup.nozzle().getId())).isEqualByComparingTo("999999.999");
         assertThat(tankStock()).isEqualByComparingTo("5000.000");
+        assertThat(drainCount()).isZero();
         assertThat(auditActions()).contains("METER_READING_ADJUSTED");
+        assertThat(notificationTypes(setup.owner())).doesNotContain("METER_ADJUSTMENT_REQUESTED");
         JsonNode history = json(perform(get("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(),
                 setup.nozzle().getId()), setup.owner()).andExpect(status().isOk()));
-        assertThat(history.toString()).contains("Typo");
+        assertThat(history.get(0).get("adjustmentType").asText()).isEqualTo("METER_REPLACED");
+        assertThat(history.get(0).get("dipCheck").get("measuredQuantity").decimalValue()).isEqualByComparingTo("5000");
     }
 
     @Test
-    void rejectedRequestLeavesTheMeterAndTheTank() throws Exception {
-        long rejected = json(adjust(setup.manager(), "1050.000", "Repair").andExpect(status().isCreated())).get("id").asLong();
-        decide(rejected, "REJECTED", "Not convinced").andExpect(jsonPath("$.succeeded").value(1));
+    void customReadingAndAFinalReadingBelowTheLastReadingAreRefused() throws Exception {
+        Map<String, Object> custom = reset("1000.000", "5000");
+        custom.put("adjustmentType", "CUSTOM_READING");
+        adjust(setup.owner(), custom).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ADJUSTMENT_TYPE_INVALID"));
+
+        adjust(setup.owner(), reset("990.000", "5000")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("METER_ADJUSTMENT_FINAL_BELOW_LAST_READING"));
         assertThat(lastReading()).isEqualByComparingTo("1000.000");
-        assertThat(tankStock()).isEqualByComparingTo("5000.000");
     }
 
-    private ResultActions adjust(User user, String newReading, String reason) throws Exception {
-        return perform(post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(),
-                setup.nozzle().getId()), user,
-                Map.of("adjustmentType", "CUSTOM_READING", "newReading", new BigDecimal(newReading), "reason", reason));
+    @Test
+    void secondRequestWaitsUntilTheFirstIsDecidedAndARejectedRequestLeavesTheMeter() throws Exception {
+        long requested = json(adjust(setup.manager(), reset("1000.000", "5000")).andExpect(status().isCreated()))
+                .get("id").asLong();
+        adjust(setup.admin(), reset("1000.000", "5000")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("METER_ADJUSTMENT_ALREADY_PENDING"));
+
+        decide(requested, "REJECTED", "Not convinced").andExpect(jsonPath("$.succeeded").value(1));
+        assertThat(lastReading()).isEqualByComparingTo("1000.000");
+    }
+
+    @Test
+    void operatorsAndAccountantsCannotAdjustTheMeter() throws Exception {
+        for (User user : List.of(setup.operator(), setup.accountant())) {
+            adjust(user, reset("1000.000", "5000")).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("ADJUSTMENT_OWNER_OR_ADMIN_ONLY"));
+        }
+        assertThat(lastReading()).isEqualByComparingTo("1000.000");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dip_checks WHERE pump_id = ?", Long.class,
+                setup.pumpId())).isZero();
+    }
+
+    @Test
+    void adjustmentWithoutADipCheckIsRefused() throws Exception {
+        Map<String, Object> body = reset("1000.000", "5000");
+        body.remove("dipCheck");
+        adjust(setup.owner(), body).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("FIELD_REQUIRED"))
+                .andExpect(jsonPath("$.params.fieldCode").value("DIP_CHECK"));
+        assertThat(lastReading()).isEqualByComparingTo("1000.000");
+    }
+
+    @Test
+    void dipVarianceBeyondTheTankToleranceNotifiesOwnersButNeverBlocksTheAdjustment() throws Exception {
+        adjust(setup.owner(), reset("1000.000", "4900")).andExpect(status().isCreated());
+
+        assertThat(lastReading()).isEqualByComparingTo("0");
+        assertThat(tankStock()).isEqualByComparingTo("4900.000");
+        assertThat(notificationTypes(setup.owner())).contains("DIP_CHECK_VARIANCE");
+        assertThat(notificationTypes(setup.manager())).doesNotContain("DIP_CHECK_VARIANCE");
+    }
+
+    private ResultActions adjust(User user, Map<String, Object> body) throws Exception {
+        return perform(adjustmentsOf(), user, body);
+    }
+
+    private Map<String, Object> reset(String oldMeterFinalReading, String measuredLitres) {
+        Map<String, Object> dipCheck = new HashMap<>();
+        dipCheck.put("tankId", setup.tank().getId());
+        dipCheck.put("measuredQuantity", new BigDecimal(measuredLitres));
+        Map<String, Object> body = new HashMap<>();
+        body.put("adjustmentType", "RESET");
+        body.put("oldMeterFinalReading", new BigDecimal(oldMeterFinalReading));
+        body.put("reason", "Meter serviced");
+        body.put("dipCheck", dipCheck);
+        return body;
+    }
+
+    private MockHttpServletRequestBuilder adjustmentsOf() {
+        return post("/api/pumps/{pumpId}/nozzles/{nozzleId}/reading-adjustments", setup.pumpId(), setup.nozzle().getId());
     }
 
     private ResultActions decide(long adjustmentId, String action, String reason) throws Exception {
@@ -123,6 +187,11 @@ class MeterAdjustmentIntegrationTest extends ApiIntegrationTest {
         throw new AssertionError("Meter adjustment " + adjustmentId + " missing from the approval queue");
     }
 
+    private List<String> notificationTypes(User user) throws Exception {
+        return json(perform(get("/api/pumps/{pumpId}/notifications", setup.pumpId()), user)
+                .andExpect(status().isOk())).findValuesAsText("type");
+    }
+
     private void setReading(String reading) {
         jdbcTemplate.update("UPDATE nozzles SET last_reading = ?::numeric WHERE id = ?", reading, setup.nozzle().getId());
     }
@@ -135,6 +204,11 @@ class MeterAdjustmentIntegrationTest extends ApiIntegrationTest {
     private BigDecimal tankStock() {
         return jdbcTemplate.queryForObject("SELECT current_stock FROM underground_tanks WHERE id = ?", BigDecimal.class,
                 setup.nozzle().getTankId());
+    }
+
+    private long drainCount() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM fuel_dip_entries WHERE pump_id = ?", Long.class,
+                setup.pumpId());
     }
 
     private List<String> auditActions() {

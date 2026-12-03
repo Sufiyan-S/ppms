@@ -7,9 +7,9 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 /**
- * A manual meter reading correction on a nozzle (RESET or CUSTOM_READING). Moving the meter back is a plain audited
- * correction. Moving it forward means fuel left the nozzle without a sale: those unbilled litres are valued at the
- * day's price and taken out of tank stock through a drain record, and a manager's request waits for an Owner or Admin.
+ * A meter reset or replacement on a nozzle, recorded with a dip check of the nozzle's tank. It never moves tank stock:
+ * the dip check sets the true stock. A manager's adjustment waits for an Owner or Admin. Rows recorded before V66 may
+ * be CUSTOM_READING corrections, some with unbilled litres drawn from the tank.
  */
 @Entity
 @Table(name = "nozzle_reading_adjustments")
@@ -30,7 +30,7 @@ public class NozzleReadingAdjustment {
     @Column(name = "nozzle_id", nullable = false)
     private Long nozzleId;
 
-    /** RESET or CUSTOM_READING */
+    /** RESET or METER_REPLACED; CUSTOM_READING on rows recorded before V66. */
     @Column(name = "adjustment_type", nullable = false)
     private String adjustmentType;
 
@@ -40,6 +40,7 @@ public class NozzleReadingAdjustment {
     @Column(name = "previous_reading", nullable = false)
     private BigDecimal previousReading;
 
+    /** The reading the next shift starts from: 0 after a reset, the new meter's start reading after a replacement. */
     @Column(name = "new_reading", nullable = false)
     private BigDecimal newReading;
 
@@ -54,7 +55,7 @@ public class NozzleReadingAdjustment {
     @Builder.Default
     private MeterAdjustmentStatus status = MeterAdjustmentStatus.APPLIED;
 
-    /** Forward adjustments only: litres the meter moved on without a sale. */
+    /** Forward CUSTOM_READING rows recorded before V66 only: litres the meter moved on without a sale. */
     @Column(name = "unbilled_litres")
     private BigDecimal unbilledLitres;
 
@@ -68,6 +69,22 @@ public class NozzleReadingAdjustment {
     /** The drain that took the unbilled litres out of tank stock, once applied. */
     @Column(name = "fuel_dip_entry_id")
     private Long fuelDipEntryId;
+
+    /** The last number the old meter showed; null on adjustments recorded before V66. */
+    @Column(name = "old_meter_final_reading")
+    private BigDecimal oldMeterFinalReading;
+
+    /** Litres the old meter counted after the last shift closed, up to oldMeterFinalReading; null before V66. */
+    @Column(name = "dispensed_after_last_close")
+    private BigDecimal dispensedAfterLastClose;
+
+    /** METER_REPLACED only: the new meter's maximum value, when it was given. */
+    @Column(name = "new_meter_max_value")
+    private BigDecimal newMeterMaxValue;
+
+    /** The dip check of the nozzle's tank taken with the adjustment; null on adjustments recorded before V66. */
+    @Column(name = "dip_check_id")
+    private Long dipCheckId;
 
     @Column(name = "reviewed_by_user_id")
     private Long reviewedByUserId;

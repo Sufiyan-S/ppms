@@ -31,6 +31,8 @@ export type NotificationType =
   | 'CREDIT_CLIENT_PHONE_CHANGED'
   | 'PETTY_CASH_COUNT_VARIANCE'
   | 'SHIFT_CASH_DISCREPANCY'
+  | 'METER_ADJUSTMENT_REQUESTED'
+  | 'DIP_CHECK_VARIANCE'
 
 /** The page a notification opens: an app route and the query parameters that pick what it is about. */
 export interface NotificationTarget {

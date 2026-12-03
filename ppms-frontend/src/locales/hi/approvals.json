@@ -40,7 +40,7 @@
     "expenseName": "खर्च {{amount}}",
     "paymentName": "भुगतान {{amount}}",
     "notSaved": "सेव नहीं हुआ",
-    "meterName": "मीटर सुधार {{amount}}"
+    "meterName": "मीटर सुधार"
   },
   "errors": {
     "approveFailed": "चुने हुए आइटम मंज़ूर नहीं हो सके",
@@ -69,8 +69,8 @@
     "decide": "फ़ैसला",
     "approveItem": "मंज़ूर करें {{name}} {{amount}}",
     "rejectItem": "अस्वीकार करें {{name}} {{amount}}",
-    "meterItem": "{{nozzle}} · {{fuel}} · {{litres}} L बिना बिल",
-    "selectMeter": "मीटर सुधार {{name}} {{amount}} चुनें"
+    "meterItem": "{{nozzle}} · {{fuel}} · {{type}}",
+    "selectMeter": "मीटर सुधार {{name}} चुनें"
   },
   "waiting": {
     "justNow": "अभी-अभी",
@@ -80,5 +80,11 @@
     "hours_other": "{{count}} घंटे",
     "days_one": "{{count}} दिन",
     "days_other": "{{count}} दिन"
+  },
+  "meter": {
+    "dispensed": "पिछली शिफ्ट बंद होने के बाद {{litres}} निकला",
+    "readings": "पुराना मीटर {{oldFinal}} पर रुका · अगली शिफ्ट {{newStart}} से शुरू",
+    "readingsWithMax": "पुराना मीटर {{oldFinal}} पर रुका · अगली शिफ्ट {{newStart}} से शुरू · नई अधिकतम रीडिंग {{max}}",
+    "dip": "{{tank}} की डिप: {{measured}} नापा, {{expected}} अपेक्षित, {{variance}} अंतर"
   }
 }

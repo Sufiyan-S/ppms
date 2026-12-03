@@ -22,7 +22,7 @@ public class NozzleAdjustmentController {
 
     // ── Meter reading adjustments ─────────────────────────────────────────────
 
-    /** A manager may only ask for a forward adjustment, which waits for an Owner or Admin to approve it. */
+    /** A manager's adjustment waits for an Owner or Admin to approve it; the dip check sent with it is recorded at once. */
     @PostMapping("/{pumpId}/nozzles/{nozzleId}/reading-adjustments")
     @ResponseStatus(HttpStatus.CREATED)
     public NozzleReadingAdjustment recordAdjustment(
@@ -35,7 +35,7 @@ public class NozzleAdjustmentController {
     }
 
     @GetMapping("/{pumpId}/nozzles/{nozzleId}/reading-adjustments")
-    public List<NozzleReadingAdjustment> getAdjustments(
+    public List<ReadingAdjustmentResponse> getAdjustments(
             @PathVariable Long pumpId,
             @PathVariable Long nozzleId,
             @AuthenticationPrincipal User currentUser) {

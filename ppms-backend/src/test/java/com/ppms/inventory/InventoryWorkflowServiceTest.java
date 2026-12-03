@@ -61,6 +61,7 @@ class InventoryWorkflowServiceTest {
     @Mock private BalanceSheetStalenessService balanceSheetStalenessService;
     @Mock private InventoryResponseAssembler responseAssembler;
     @Mock private ShiftFuelDeductionService fuelDeductionService;
+    @Mock private DipCheckVarianceAlert dipCheckVarianceAlert;
     @InjectMocks private InventoryWorkflowService workflowService;
 
     private final User owner = User.builder().id(10L).role(UserRole.OWNER).assignedPumpId(PUMP_ID).build();
@@ -251,8 +252,10 @@ class InventoryWorkflowServiceTest {
     void dipCheckShortageBeyondToleranceSetsStockToTheMeasuredQuantityAndNeedsReview() {
         workflowService.recordDipCheck(PUMP_ID, dip("900"), manager);
 
-        assertThat(savedDipCheck().getStatus()).isEqualTo(DipCheckStatus.PENDING_REVIEW);
+        DipCheck saved = savedDipCheck();
+        assertThat(saved.getStatus()).isEqualTo(DipCheckStatus.PENDING_REVIEW);
         assertThat(tank.getCurrentStock()).isEqualByComparingTo("900");
+        verify(dipCheckVarianceAlert).notifyIfBeyondTolerance(saved, tank);
     }
 
     private DipCheck savedDipCheck() {

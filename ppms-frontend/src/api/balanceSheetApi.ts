@@ -1,5 +1,6 @@
 import client, { REPORT_TIMEOUT_MS } from './client'
 import type { PagedResponse } from '../types/paged'
+import type { AdjustmentType } from './dipApi'
 
 // ── Request ────────────────────────────────────────────────────────────────────
 
@@ -88,7 +89,7 @@ export interface BsShiftLine {
 export interface MeterAmendmentLine {
   id: number
   fuelType: string
-  adjustmentType: 'RESET' | 'CUSTOM_READING'
+  adjustmentType: AdjustmentType
   previousReading: number
   newReading: number
   /** Signed: newReading − previousReading. Negative if meter was reset/reduced. */

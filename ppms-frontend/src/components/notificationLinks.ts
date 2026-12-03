@@ -44,6 +44,8 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   'CREDIT_CLIENT_PHONE_CHANGED',
   'PETTY_CASH_COUNT_VARIANCE',
   'SHIFT_CASH_DISCREPANCY',
+  'METER_ADJUSTMENT_REQUESTED',
+  'DIP_CHECK_VARIANCE',
 ]
 
 /** The type's name in the active language (notifications.json types.<TYPE>); the raw code when the type is new. */

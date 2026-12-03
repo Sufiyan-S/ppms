@@ -17,7 +17,7 @@ public class MeterAmendmentLineResponse {
 
     private Long   id;
     private String fuelType;
-    /** RESET or CUSTOM_READING */
+    /** RESET or METER_REPLACED; CUSTOM_READING on rows recorded before V66 */
     private String adjustmentType;
     private BigDecimal previousReading;
     private BigDecimal newReading;

@@ -24,6 +24,15 @@ class NotificationTargetsTest {
                 .isEqualTo("/dashboard/documents");
         assertThat(NotificationTargets.targetOf(NotificationType.ANCILLARY_LOW_STOCK, "ANCILLARY_LOW_STOCK:product:5:2026-11-20").route())
                 .isEqualTo("/dashboard/ancillary");
+        assertThat(NotificationTargets.targetOf(NotificationType.DIP_CHECK_VARIANCE, "DIP_CHECK_VARIANCE:dipCheck:8"))
+                .isEqualTo(new NotificationTarget("/dashboard/inventory", Map.of()));
+    }
+
+    @Test
+    void meterAdjustmentRequestOpensTheApprovals() {
+        assertThat(NotificationTargets.targetOf(NotificationType.METER_ADJUSTMENT_REQUESTED,
+                "METER_ADJUSTMENT_REQUESTED:adjustment:60"))
+                .isEqualTo(new NotificationTarget("/dashboard/approvals", Map.of()));
     }
 
     @Test

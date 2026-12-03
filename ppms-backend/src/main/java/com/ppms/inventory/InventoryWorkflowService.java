@@ -72,6 +72,7 @@ public class InventoryWorkflowService {
     private final ClosedDayGuard closedDayGuard;
     private final ShiftFuelDeductionService fuelDeductionService;
     private final SupplierService supplierService;
+    private final DipCheckVarianceAlert dipCheckVarianceAlert;
 
     /**
      * Records one tanker delivery: a TankerDelivery row, a FIFO InventoryLot, and the added tank stock. Stock and the
@@ -383,7 +384,7 @@ public class InventoryWorkflowService {
      * move by the variance at once. Fuel already sold on shifts still open has not left stock yet, so it is taken
      * off the expected stock first, from the meter readings entered with the check. Above-tolerance variances are
      * flagged for review. Shortfalls of shifts closed before the check are cleared, since the measured stock already
-     * reflects them.
+     * reflects them. A check beyond the tank's tolerance notifies the owner and admin.
      */
     @Transactional
     public DipCheckResponse recordDipCheck(Long pumpId, RecordDipCheckRequest request, User currentUser) {
@@ -449,6 +450,7 @@ public class InventoryWorkflowService {
         fuelDeductionService.clearShortfallsClosedBefore(tank.getId(), checkedAt);
         balanceSheetStalenessService.markAllSheetsStale(pumpId, List.of(businessClock.today()),
                 StaleReasons.dipCheckRecorded(tank.getTankIdentifier()));
+        dipCheckVarianceAlert.notifyIfBeyondTolerance(check, tank);
 
         log.info("DIP check recorded: pump={}, tank={}, measured={}L, system={}L, soldOnOpenShifts={}L, variance={}L, status={}, by={}, checkedBy={}",
                 pumpId, tank.getId(), measured, systemStockNow, soldOnOpenShifts, variance, status, currentUser.getId(),

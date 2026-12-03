@@ -6,7 +6,7 @@ import { FormField } from '../../../components/FormField'
 import { codeLabel } from '../../../constants/labels'
 import { AdjustReadingPanel } from './AdjustReadingPanel'
 
-/** A manager picks a nozzle and asks for a forward meter adjustment, which an Owner or Admin then approves. */
+/** A manager picks a nozzle and asks for a meter reset or replacement, which an Owner or Admin then approves. */
 export function ManagerMeterAdjustments({ pumpId }: { pumpId: number }) {
   const { t } = useTranslation('setup')
   const [nozzleId, setNozzleId] = useState<number | null>(null)

@@ -16,7 +16,8 @@ public final class NotificationTargets {
     public static NotificationTarget targetOf(NotificationType type, String dedupKey) {
         return switch (type) {
             case SETTLEMENT_REMINDER, SETTLEMENT_OVERDUE ->NotificationTarget.of("/dashboard/settlements");
-            case LOW_STOCK -> NotificationTarget.of("/dashboard/inventory");
+            case LOW_STOCK, DIP_CHECK_VARIANCE -> NotificationTarget.of("/dashboard/inventory");
+            case METER_ADJUSTMENT_REQUESTED -> NotificationTarget.of("/dashboard/approvals");
             case WET_STOCK_LOSS -> NotificationTarget.of("/dashboard/inventory", "tab", "reconciliation");
             case DELIVERY_SHORTAGE -> NotificationTarget.of("/dashboard/inventory", "tab", "claims");
             case CASH_DROP_PENDING, SAFE_COUNT_VARIANCE -> NotificationTarget.of("/dashboard/cash", "tab", "safe");
